@@ -1,5 +1,10 @@
 export function parseSubtitle(text, format) {
-  const fmt = format ? format.toLowerCase().replace(/^\./, '') : detectFormat(text)
+  let fmt = format ? format.toLowerCase().replace(/^\./, '') : detectFormat(text)
+  // asmr.one 的翻译字幕常用 .txt 扩展名，但内容其实是 WebVTT/SRT；
+  // 未知/不支持的扩展名按内容自动识别格式，避免直接返回空字幕。
+  if (!['lrc', 'srt', 'vtt', 'ass', 'ssa'].includes(fmt)) {
+    fmt = detectFormat(text || '')
+  }
 
   switch (fmt) {
     case 'lrc':

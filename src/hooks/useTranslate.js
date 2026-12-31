@@ -84,11 +84,14 @@ export function useTranslate(showToast) {
     setTranslating(prev => new Set([...prev, ...needTranslate]))
     try {
       const results = await window.electronAPI.translateBatch(needTranslate, 'zh-CN')
+      let successCount = 0
       needTranslate.forEach((text, i) => {
         if (results[i] && results[i] !== text) {
           cache.set(text, results[i])
+          successCount++
         }
       })
+      console.info(`[翻译] 批量翻译完成: 请求=${needTranslate.length} 成功=${successCount}`)
       setTranslateVersion(v => v + 1)
     } catch (e) {
       console.error('翻译失败:', e)
@@ -192,9 +195,9 @@ export function useTranslate(showToast) {
 
     const cancelId = startTranslation()
     setTranslating(new Set(texts))
-    showToast?.(`开始翻译 ${texts.length} 条字幕...`, 'info')
-
     const BATCH_SIZE = 10
+    console.info(`[翻译] 开始翻译字幕: 共 ${texts.length} 条，每批 ${BATCH_SIZE} 条`)
+    showToast?.(`开始翻译 ${texts.length} 条字幕...`, 'info')
 
     try {
       const allResults = new Map()
@@ -244,6 +247,7 @@ export function useTranslate(showToast) {
             })
           })
           setTranslateVersion(v => v + 1)
+          console.info(`[翻译] 字幕批次完成: 本批 ${batch.length} 条，译出 ${batchSuccessCount} 条，累计 ${allResults.size}/${total}`)
 
           if (completed < total) {
             showToast?.(`已翻译 ${allResults.size}/${total} 条...`, 'info')
@@ -284,6 +288,7 @@ export function useTranslate(showToast) {
       setTranslateVersion(v => v + 1)
 
       const translatedCount = allResults.size
+      console.info(`[翻译] 字幕翻译结束: 成功 ${translatedCount}/${total} 条，失败批次 ${failedBatches}`)
       if (translatedCount === 0) {
         showToast?.('翻译失败，请检查网络或翻译引擎配置', 'error')
       } else if (failedBatches > 0) {

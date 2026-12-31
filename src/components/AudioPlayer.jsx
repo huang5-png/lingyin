@@ -1,13 +1,46 @@
 import { useEffect, useRef, useState, useCallback, useImperativeHandle, forwardRef, memo } from 'react'
-import WaveSurfer from 'wavesurfer.js'
 import { formatTime } from '../utils/subtitleParser'
 import { PLAYBACK_RATES } from '../utils/playback'
+import { extractPeaksFromAudioBuffer } from '../utils/waveformPeaks'
+import { buildPeaksCacheKey, getCachedPeaks, setCachedPeaks } from '../utils/peaksCache'
 import QueuePanel from './QueuePanel'
-import SpectrumVisualizer from './SpectrumVisualizer'
-import SoundstageCompass from './SoundstageCompass'
-import TingleHeatmapOverlay from './TingleHeatmapOverlay'
 import TrackVariantCapsule from './TrackVariantCapsule'
+import { ScriptIcon } from './Icons'
 import './AudioPlayer.css'
+
+// WaveSurfer 体积较大且只有本地文件生成波形时才用到：改为动态加载，不进入首屏主包；
+// 首次本地播放时按需拉取（本地资产），此后复用同一个模块 Promise。
+let waveSurferLoader = null
+function loadWaveSurfer() {
+  if (!waveSurferLoader) {
+    waveSurferLoader = import('wavesurfer.js')
+      .then((mod) => mod.default || mod)
+      .catch((e) => {
+        waveSurferLoader = null
+        throw e
+      })
+  }
+  return waveSurferLoader
+}
+
+// 本地波形解码串行化：同一时刻只允许一个整首 decodeAudioData，避免快速连续切歌时多份整段 PCM 同时驻留内存
+let decodeChain = Promise.resolve()
+function runExclusiveDecode(task) {
+  const run = decodeChain.then(task, task)
+  decodeChain = run.then(() => undefined, () => undefined)
+  return run
+}
+
+// 每声道 2000 点即可覆盖桌面波形宽度（WaveSurfer 官方建议 1000–2000 点/声道）
+const WAVEFORM_PEAK_COUNT = 2000
+
+function peaksPerf() {
+  const perf = (window.__lingyinPerf = window.__lingyinPerf || {})
+  if (!perf.peaks) {
+    perf.peaks = { hits: 0, misses: 0, decodes: 0, cacheWrites: 0, cacheErrors: 0, lastDecodeMs: 0, lastPoints: 0 }
+  }
+  return perf.peaks
+}
 
 function pathToFileURL(filePath) {
   if (!filePath) return ''
@@ -27,10 +60,12 @@ function pathToFileURL(filePath) {
   return 'file:///' + normalizedPath.split('/').map(encodeURIComponent).join('/')
 }
 
-const AudioPlayer = memo(forwardRef(function AudioPlayer(
+  const AudioPlayer = memo(forwardRef(function AudioPlayer(
   {
-    audioPath, title, cover, onTimeUpdate, onReady, onFinish, workId,
+    audioPath, title, cover, onTimeUpdate, onReady, onPlayingChange, onFinish, workId,
     waveformHeight = 70, defaultVolume = 80, skipSeconds = 5,
+    resumeTime = null,
+    autoPlayOnLoad = true,
     onPrev, onNext, onToggleImmersive, onToast,
     // 播放队列相关
     queue = [], queueIndex = -1, loopMode = 'none', shuffle = false, showQueuePanel = false,
@@ -40,10 +75,6 @@ const AudioPlayer = memo(forwardRef(function AudioPlayer(
     playbackRate = 1, onPlaybackRateChange,
     // 书签相关
     onAddBookmark, hasCurrentBookmark = false, bookmarkCount = 0, onToggleBookmarksTab,
-    // 频谱可视化相关
-    showSpectrum = true,
-    spectrumMode = 'bars',
-    spectrumSensitivity = 1.5,
     // 剧情章节相关
     chapters = [],
     activeChapter = null,
@@ -53,18 +84,6 @@ const AudioPlayer = memo(forwardRef(function AudioPlayer(
     galleryImages = [],
     onOpenLightbox,
     onToggleGalleryTab,
-    // 双耳声场
-    onToggleCompassTab,
-    // 酥麻热力与声之手账
-    heatmapData = [],
-    peakMoments = [],
-    stamps = [],
-    currentTingleIntensity = 0,
-    onSeekToPeak,
-    onSeekToStamp,
-    onOpenStampModal,
-    onJumpNextPeak,
-    onToggleChronicleTab,
     onToggleScriptTab,
     // 声态异构变体相关
     hasTrackVariants = false,
@@ -79,8 +98,16 @@ const AudioPlayer = memo(forwardRef(function AudioPlayer(
   const waveformContainerRef = useRef(null)
   const wavesurferRef = useRef(null)
   const audioElementRef = useRef(null)
+  // 当前选曲是否允许加载完成后自动播放（同态热切从暂停态切换时为 false）
+  const autoPlayOnLoadRef = useRef(autoPlayOnLoad)
+  autoPlayOnLoadRef.current = autoPlayOnLoad
   const [audioElementReady, setAudioElementReady] = useState(false)
   const [isPlaying, setIsPlaying] = useState(false)
+
+  // 同步播放状态给上层（沉浸模式播放/暂停图标等）
+  useEffect(() => {
+    if (typeof onPlayingChange === 'function') onPlayingChange(!!isPlaying)
+  }, [isPlaying, onPlayingChange])
   const [currentTime, setCurrentTime] = useState(0)
   const [duration, setDuration] = useState(0)
   const [volume, setVolume] = useState(defaultVolume / 100)
@@ -98,6 +125,10 @@ const AudioPlayer = memo(forwardRef(function AudioPlayer(
   // A-B 片段循环：a/b 为秒数，enabled 表示已开始循环；按曲目维度使用，换曲自动清空
   const [abLoop, setAbLoop] = useState({ a: null, b: null, enabled: false })
   const abLoopRef = useRef(abLoop)
+  // 续播位置：等底层 audio 元数据就绪后只应用一次（按 曲目+时间 去重）
+  const resumeTimeRef = useRef(resumeTime)
+  resumeTimeRef.current = resumeTime
+  const resumeAppliedKeyRef = useRef(null)
 
   useEffect(() => {
     abLoopRef.current = abLoop
@@ -134,6 +165,15 @@ const AudioPlayer = memo(forwardRef(function AudioPlayer(
     },
     getCurrentTime: () => currentTime,
     getDuration: () => duration,
+    play: () => {
+      if (useSimpleMode && simpleAudioRef.current) {
+        if (simpleAudioRef.current.paused) {
+          simpleAudioRef.current.play()?.catch?.(() => {})
+        }
+      } else if (wavesurferRef.current && !wavesurferRef.current.isPlaying?.()) {
+        wavesurferRef.current.play()
+      }
+    },
     playPause: () => {
       if (useSimpleMode && simpleAudioRef.current) {
         if (simpleAudioRef.current.paused) {
@@ -292,6 +332,25 @@ const AudioPlayer = memo(forwardRef(function AudioPlayer(
     return currentTime
   }, [useSimpleMode, currentTime])
 
+  const tryApplyResume = useCallback((media) => {
+    const t = resumeTimeRef.current
+    if (!media || typeof t !== 'number' || !Number.isFinite(t) || t <= 0) return
+    if (typeof media.readyState === 'number' && media.readyState < 1) return
+    const key = `${audioPath}|${t}`
+    if (resumeAppliedKeyRef.current === key) return
+    const maxTime = media.duration && Number.isFinite(media.duration)
+      ? Math.min(t, Math.max(0, media.duration - 0.5))
+      : t
+    try {
+      media.currentTime = maxTime
+      resumeAppliedKeyRef.current = key
+      setCurrentTime(maxTime)
+      onTimeUpdate?.(maxTime)
+    } catch (e) {
+      console.warn('恢复播放位置失败:', e.message)
+    }
+  }, [audioPath, onTimeUpdate])
+
   // A-B 循环三态切换：设置 A 点 → 设置 B 点并开启 → 关闭
   const cycleAbLoop = useCallback(() => {
     const cur = abLoopRef.current
@@ -355,7 +414,6 @@ const AudioPlayer = memo(forwardRef(function AudioPlayer(
       }
 
       const fileUrl = audioPath.startsWith('http') ? audioPath : pathToFileURL(audioPath)
-      const isWav = /\.wav$/i.test(audioPath)
       const isOnline = audioPath.startsWith('http')
 
       // waveformRef 可能因为 useSimpleMode=true 而不在 DOM 中
@@ -382,26 +440,62 @@ const AudioPlayer = memo(forwardRef(function AudioPlayer(
 
       function fallbackToSimpleMode() {
         if (cancelled) return
+        // 切歌/重新加载时清理上一首残留的错误与进度状态，避免成功播放后仍显示旧错误
+        setError(null)
+        setIsReady(false)
+        setAudioElementReady(false)
+        setCurrentTime(0)
+        setDuration(0)
         setUseSimpleMode(true)
         setIsLoading(false)
 
         const audio = new Audio()
         audio.preload = 'auto'
         audio.volume = effectiveVolume
+        let autoPlayAttempted = false
+        const hasPendingResume =
+          typeof resumeTimeRef.current === 'number' &&
+          Number.isFinite(resumeTimeRef.current) &&
+          resumeTimeRef.current > 0
+
+        const triggerAutoPlayOnce = () => {
+          if (cancelled || autoPlayAttempted || autoPlayOnLoadRef.current === false) return
+          autoPlayAttempted = true
+          const playPromise = audio.play()
+          if (playPromise && typeof playPromise.catch === 'function') {
+            playPromise.catch((e) => {
+              if (cancelled) return
+              // 用户手动暂停/快速切歌导致的 AbortError 不复位标记，避免后续 canplay 强行续播
+              if (e?.name !== 'AbortError') {
+                autoPlayAttempted = false
+                console.warn('播放失败:', e.message, audioPath)
+              }
+            })
+          }
+        }
 
         const handleLoadedMetadata = () => {
           if (cancelled) return
+          setError(null)
           if (audio.duration && audio.duration !== Infinity) {
             setDuration(audio.duration)
+            if (onReady) onReady(audio.duration)
           }
           setIsReady(true)
+          // 续播位置在元数据就绪后一次性落位；在线音频落位后立即起播，不再苦等 readyState=4
+          tryApplyResume(audio)
+          if (isOnline && hasPendingResume) {
+            triggerAutoPlayOnce()
+          }
         }
         const handleCanPlay = () => {
           if (cancelled) return
+          setError(null)
           setIsReady(true)
-          audio.play().catch((e) => {
-            console.warn('播放失败:', e.message, audioPath)
-          })
+          tryApplyResume(audio)
+          // 只在首次可播时自动播放一次；缓冲恢复触发的后续 canplay 不再重复调 play()，
+          // 否则会与 pause/seek 互相打断（AbortError），也会在用户暂停后被 canplay 强行续播。
+          triggerAutoPlayOnce()
         }
         const handleTimeUpdate = () => {
           if (cancelled) return
@@ -418,11 +512,12 @@ const AudioPlayer = memo(forwardRef(function AudioPlayer(
           setIsPlaying(false)
           if (onFinish) onFinish()
         }
-        const handlePlay = () => { if (!cancelled) setIsPlaying(true) }
+        const handlePlay = () => { if (!cancelled) { setError(null); setIsPlaying(true) } }
         const handlePause = () => { if (!cancelled) setIsPlaying(false) }
         const handleError = () => {
           if (cancelled) return
           setIsLoading(false)
+          setIsPlaying(false)
           setError('音频加载失败')
           console.error('audio error 事件:', audio.error, 'audioPath=', audioPath)
         }
@@ -458,61 +553,148 @@ const AudioPlayer = memo(forwardRef(function AudioPlayer(
         }
 
         audio.src = fileUrl
-        audio.load()
+        if (isOnline && !hasPendingResume && autoPlayOnLoadRef.current !== false) {
+          // 在线音频无续播定位时直接发起 play()：进入低延迟起播，首段可解码音频帧到达即出声
+          triggerAutoPlayOnce()
+        } else {
+          audio.load()
+        }
 
-        // 异步初始化 WaveSurfer 生成波形（不阻塞播放）
-        // 复用同一个 audio 元素；对超过 60MB 的大文件跳过后台解码，避免爆内存与卡死
-        if (waveformRef.current && !cancelled) {
+        // 在线音频保持纯流式简单 <audio> 播放，绝不触发整首下载/解码/WaveSurfer 重载，
+        // 避免双倍流量与重载 audio 重置 currentTime 导致音画/字幕错位。
+        if (isOnline) {
+          console.info('[AudioPlayer] online audio: stream-only simple mode (skip waveform reload)')
+        }
+
+        // 本地文件异步初始化 WaveSurfer 生成波形（不阻塞播放）
+        // 复用同一个 audio 元素；对超过 60MB 的大文件跳过后台解码，避免爆内存与卡死。
+        // 峰值按「路径+大小+mtime」缓存到 IndexedDB：再次播放/切回直接秒出波形，不再整首读取+解码。
+        if (waveformRef.current && !cancelled && !isOnline) {
           const tryInitWaveSurfer = async () => {
+            let fileStat = null
             try {
               if (window.electronAPI?.stat && !audioPath.startsWith('http')) {
-                const stats = await window.electronAPI.stat(audioPath)
-                const sizeMB = (stats?.size || 0) / (1024 * 1024)
+                fileStat = await window.electronAPI.stat(audioPath)
+                const sizeMB = (fileStat?.size || 0) / (1024 * 1024)
                 if (sizeMB > 60) return
               }
             } catch (_) {}
 
-            setTimeout(() => {
+            await new Promise((resolve) => setTimeout(resolve, 100))
+            if (cancelled || !simpleAudioRef.current || !waveformRef.current) return
+
+            const perf = peaksPerf()
+            let decodedPeaks = null
+            let decodedDuration = 0
+            const cacheKey = buildPeaksCacheKey(audioPath, fileStat)
+
+            try {
+              // 1) 命中缓存：直接使用持久化的 Float32 峰值，零解码、零整首读取
+              const cached = await getCachedPeaks(cacheKey)
               if (cancelled || !simpleAudioRef.current || !waveformRef.current) return
-              try {
-                const ws = WaveSurfer.create({
-                  container: waveformRef.current,
-                  waveColor: 'rgba(201, 100, 66, 0.4)',
-                  progressColor: '#ec4899',
-                  cursorColor: 'rgba(255, 255, 255, 0.9)',
-                  cursorWidth: 2,
-                  barWidth: 2,
-                  barGap: 1,
-                  barRadius: 2,
-                  height: waveformHeight,
-                  normalize: true,
-                  hideScrollbar: true,
-                  barAlign: 'center',
-                  backend: 'MediaElement',
-                  media: audio, // 复用同一 audio 元素
+              if (cached && cached.peaks && cached.peaks.length && cached.duration > 0) {
+                decodedPeaks = cached.peaks
+                decodedDuration = cached.duration
+              } else {
+                perf.misses += 1
+                // 2) 未命中：先播后算；整首读取+解码串行执行，避免快速切歌时多份 PCM 同时驻留内存
+                const startedAt = performance.now()
+                const decodedData = await runExclusiveDecode(async () => {
+                  if (cancelled) return null
+                  // webSecurity 开启后渲染层 fetch(file://) 会被拦截：改由主进程读取音频字节，
+                  // 在渲染层解码并抽出峰值，再把 peaks 交给 WaveSurfer（不再让它 fetch 本地文件）
+                  let raw = null
+                  try {
+                    raw = await window.electronAPI?.readAudioBuffer?.(audioPath)
+                  } catch (_) {}
+                  if (cancelled || !raw) return null
+                  const AudioCtx = window.AudioContext || window.webkitAudioContext
+                  const audioCtx = new AudioCtx()
+                  try {
+                    const decoded = await audioCtx.decodeAudioData(raw)
+                    return { peaks: extractPeaksFromAudioBuffer(decoded, WAVEFORM_PEAK_COUNT), duration: decoded.duration }
+                  } finally {
+                    audioCtx.close?.().catch?.(() => {})
+                  }
                 })
-
-                wavesurferRef.current = ws
-
-                ws.on('ready', () => {
-                  if (cancelled) return
-                  // 波形生成完，切换到波形模式（隐藏简单进度条）
-                  setUseSimpleMode(false)
-                  setIsLoading(false)
-                })
-
-                ws.on('error', (err) => {
-                  const errMsg = err?.message || err || ''
-                  if (errMsg.includes('AbortError') || errMsg.includes('signal is aborted')) return
-                  console.warn('WaveSurfer 波形生成失败（不影响播放）:', errMsg, audioPath)
-                })
-
-                // 用已有的 media 元素加载（不会重新 fetch 文件）
-                ws.load(fileUrl)
-              } catch (e) {
-                console.warn('WaveSurfer 初始化失败（不影响播放）:', e, audioPath)
+                if (decodedData && decodedData.peaks && decodedData.peaks.length && decodedData.duration > 0) {
+                  decodedPeaks = decodedData.peaks
+                  decodedDuration = decodedData.duration
+                  perf.decodes += 1
+                  perf.lastDecodeMs = Math.round(performance.now() - startedAt)
+                  perf.lastPoints = WAVEFORM_PEAK_COUNT
+                  // 缓存写入异步进行，失败不影响本次波形展示
+                  setCachedPeaks(cacheKey, decodedPeaks, decodedDuration)
+                    .then((ok) => { if (ok) perf.cacheWrites += 1 })
+                    .catch(() => {})
+                }
               }
-            }, 100)
+            } catch (decodeErr) {
+              console.warn('波形峰值预解码失败，保留简单播放模式:', decodeErr?.message)
+              decodedPeaks = null
+            }
+            if (cancelled || !simpleAudioRef.current || !waveformRef.current) return
+            try {
+              const WaveSurfer = await loadWaveSurfer()
+              if (cancelled || !simpleAudioRef.current || !waveformRef.current) return
+              // 记录升级前的播放位置与状态，ready 后恢复
+              const savedPosition = audio.currentTime || 0
+              const wasPlayingBeforeUpgrade = !audio.paused
+              const ws = WaveSurfer.create({
+                container: waveformRef.current,
+                waveColor: 'rgba(201, 100, 66, 0.4)',
+                progressColor: '#ec4899',
+                cursorColor: 'rgba(255, 255, 255, 0.9)',
+                cursorWidth: 2,
+                barWidth: 2,
+                barGap: 1,
+                barRadius: 2,
+                height: waveformHeight,
+                normalize: true,
+                hideScrollbar: true,
+                barAlign: 'center',
+                backend: 'MediaElement',
+                media: audio, // 复用同一 audio 元素
+              })
+
+              wavesurferRef.current = ws
+
+              ws.on('ready', () => {
+                if (cancelled) return
+                // WaveSurfer 重新装载 media 元素会丢失当前播放位置/状态，这里恢复
+                const media = ws.getMediaElement?.() || simpleAudioRef.current
+                if (media) {
+                  if (savedPosition > 0.05) {
+                    try {
+                      media.currentTime = savedPosition
+                      setCurrentTime(savedPosition)
+                      onTimeUpdate?.(savedPosition)
+                    } catch (_) {}
+                  } else {
+                    tryApplyResume(media)
+                  }
+                  if (wasPlayingBeforeUpgrade) media.play?.().catch(() => {})
+                }
+                // 波形生成完，切换到波形模式（隐藏简单进度条）
+                setUseSimpleMode(false)
+                setIsLoading(false)
+              })
+
+              ws.on('error', (err) => {
+                const errMsg = err?.message || err || ''
+                if (errMsg.includes('AbortError') || errMsg.includes('signal is aborted')) return
+                console.warn('WaveSurfer 波形生成失败（不影响播放）:', errMsg, audioPath)
+              })
+
+              // 有峰值（缓存命中或刚解码）时带 peaks/duration，WaveSurfer 不会再次 fetch/解码音频
+              if (decodedPeaks && decodedDuration > 0) {
+                ws.load(fileUrl, decodedPeaks, decodedDuration)
+              } else {
+                ws.load(fileUrl)
+              }
+            } catch (e) {
+              console.warn('WaveSurfer 初始化失败（不影响播放）:', e, audioPath)
+            }
           }
           tryInitWaveSurfer()
         }
@@ -531,9 +713,11 @@ const AudioPlayer = memo(forwardRef(function AudioPlayer(
       }
       checkSizeAndLoad()
 
-      function loadWithWaveSurfer() {
+      async function loadWithWaveSurfer() {
         if (cancelled) return
         try {
+          const WaveSurfer = await loadWaveSurfer()
+          if (cancelled) return
           const ws = WaveSurfer.create({
             container: waveformRef.current,
             waveColor: 'rgba(201, 100, 66, 0.4)',
@@ -570,7 +754,7 @@ const AudioPlayer = memo(forwardRef(function AudioPlayer(
             }
 
             ws.setPlaybackRate(playbackRate)
-            ws.play()
+            if (autoPlayOnLoadRef.current !== false) ws.play()
             if (onReady) onReady(dur)
           })
 
@@ -642,13 +826,14 @@ const AudioPlayer = memo(forwardRef(function AudioPlayer(
         wavesurferRef.current.destroy()
         wavesurferRef.current = null
       }
-      // 完全销毁 audio 元素，释放所有资源
-      if (simpleAudioRef.current) {
-        simpleAudioRef.current.pause()
-        simpleAudioRef.current.src = ''
-        simpleAudioRef.current = null
-      }
-    }
+          // 完全销毁 audio 元素，释放所有资源
+          if (simpleAudioRef.current) {
+            simpleAudioRef.current.pause()
+            simpleAudioRef.current.src = ''
+            simpleAudioRef.current = null
+          }
+          audioElementRef.current = null
+        }
   }, [audioPath, waveformHeight])
 
   useEffect(() => {
@@ -669,6 +854,12 @@ const AudioPlayer = memo(forwardRef(function AudioPlayer(
       wavesurferRef.current.setPlaybackRate(playbackRate)
     }
   }, [playbackRate, isReady, useSimpleMode])
+
+  useEffect(() => {
+    if (typeof resumeTime !== 'number' || resumeTime <= 0) return
+    const media = audioElementRef.current || simpleAudioRef.current
+    if (media) tryApplyResume(media)
+  }, [resumeTime, audioPath, audioElementReady, useSimpleMode, isReady, tryApplyResume])
 
   return (
     <div className="audio-player">
@@ -701,29 +892,13 @@ const AudioPlayer = memo(forwardRef(function AudioPlayer(
             {activeChapter && (
               <span
                 className="player-chapter-badge"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  onToggleChaptersTab?.()
-                }}
-                title={`当前章节：${activeChapter.title} (${activeChapter.timeFormatted})，点击查看全部章节`}
+                title={`当前章节：${activeChapter.title} (${activeChapter.timeFormatted})`}
               >
                 <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
                   <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
                 </svg>
                 {activeChapter.title}
-              </span>
-            )}
-            {currentTingleIntensity >= 0.35 && (
-              <span
-                className="player-tingle-badge"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  onToggleChronicleTab?.()
-                }}
-                title={`瞬时 ASMR 酥麻热力：${Math.round(currentTingleIntensity * 100)}%，点击打开音声手账`}
-              >
-                🔥 {Math.round(currentTingleIntensity * 100)}%
               </span>
             )}
             {hasTrackVariants && currentTrackVariant && (
@@ -753,15 +928,6 @@ const AudioPlayer = memo(forwardRef(function AudioPlayer(
           >
             <div ref={waveformRef} className="waveform" />
             <div className="waveform-gradient-overlay" />
-            {/* 酥麻声能热力流与感官心动图钉 */}
-            <TingleHeatmapOverlay
-              heatmapData={heatmapData}
-              duration={duration}
-              peakMoments={peakMoments}
-              stamps={stamps}
-              onSeekToPeak={onSeekToPeak}
-              onSeekToStamp={onSeekToStamp}
-            />
             {/* 章节时间戳图钉 */}
             {chapters && chapters.length > 0 && duration > 0 && (
               <div className="waveform-chapters-layer">
@@ -821,18 +987,6 @@ const AudioPlayer = memo(forwardRef(function AudioPlayer(
           >
             {formatTime(tooltipTime)}
           </div>
-          {showSpectrum && audioElementReady && audioElementRef.current && (
-            <div className="spectrum-container">
-              <SpectrumVisualizer
-                audioElement={audioElementRef.current}
-                mode={spectrumMode}
-                sensitivity={spectrumSensitivity}
-                height={40}
-                showBg={false}
-                barCount={48}
-              />
-            </div>
-          )}
         </div>
 
         <div className="player-controls">
@@ -899,13 +1053,6 @@ const AudioPlayer = memo(forwardRef(function AudioPlayer(
             className="volume-slider"
           />
         </div>
-        <div className="soundstage-control" style={{ display: 'flex', alignItems: 'center' }}>
-          <SoundstageCompass
-            compact={true}
-            audioElement={audioElementRef.current}
-            onOpenPanel={onToggleCompassTab}
-          />
-        </div>
         <div className="queue-controls">
           <button
             className={`ctrl-btn loop-btn ${loopMode !== 'none' ? 'active' : ''}`}
@@ -963,7 +1110,7 @@ const AudioPlayer = memo(forwardRef(function AudioPlayer(
             {bookmarkCount > 0 && <span className="bookmark-badge">{bookmarkCount}</span>}
           </button>
         </div>
-        {chapters && chapters.length > 0 && (
+        {chapters && chapters.length > 0 && onToggleChaptersTab && (
           <div className="chapter-control">
             <button
               className={`ctrl-btn chapter-btn ${activeChapter ? 'active' : ''}`}
@@ -994,30 +1141,6 @@ const AudioPlayer = memo(forwardRef(function AudioPlayer(
             </button>
           </div>
         )}
-        {peakMoments && peakMoments.length > 0 && (
-          <div className="peak-jump-control">
-            <button
-              className="ctrl-btn peak-jump-btn"
-              onClick={onJumpNextPeak}
-              title={`ASMR 酥麻高能段跃迁（共 ${peakMoments.length} 处峰值）：点击飞跃到下一个心动高潮`}
-            >
-              <span className="peak-jump-icon">🔥</span>
-              <span className="peak-jump-badge">{peakMoments.length}</span>
-            </button>
-          </div>
-        )}
-        <div className="sensory-stamp-control">
-          <button
-            className="ctrl-btn sensory-stamp-btn"
-            onClick={onOpenStampModal}
-            title="记录心动瞬间 · 感官印记 (快捷键 H)"
-          >
-            <span className="stamp-ctrl-icon">💖</span>
-            {stamps && stamps.length > 0 && (
-              <span className="sensory-stamp-badge">{stamps.length}</span>
-            )}
-          </button>
-        </div>
         {onToggleScriptTab && (
           <div className="script-control">
             <button
@@ -1025,7 +1148,7 @@ const AudioPlayer = memo(forwardRef(function AudioPlayer(
               onClick={onToggleScriptTab}
               title="切换台本剧场面板 (快捷键 Alt+S)"
             >
-              <span className="script-ctrl-icon">📜</span>
+              <span className="script-ctrl-icon"><ScriptIcon size={15} /></span>
             </button>
           </div>
         )}

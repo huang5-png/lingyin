@@ -1,5 +1,6 @@
 const fs = require('fs')
 const path = require('path')
+const crypto = require('crypto')
 const axios = require('axios')
 const { app, shell } = require('electron')
 const logger = require('./logger')
@@ -21,7 +22,7 @@ const CHECK_CACHE_TTL = 15000 // 15秒检查防抖缓存
 function unwrapDownloadUrl(url) {
   if (!url || typeof url !== 'string') return ''
   let clean = url.trim()
-  const mirrorPrefixRegex = /^https?:\/\/[^\/]+\/(?=https?:\/\/)/i
+  const mirrorPrefixRegex = /^https?:\/\/[^/]+\/(?=https?:\/\/)/i
   while (mirrorPrefixRegex.test(clean)) {
     clean = clean.replace(mirrorPrefixRegex, '')
   }
@@ -105,6 +106,33 @@ function formatBytes(bytes) {
 }
 
 /**
+ * 解析更新包的期望 SHA-256：
+ * 1) GitHub Releases API 的 asset.digest（sha256:...）
+ * 2) 发布附件中的 SHA256SUMS/checksums 文本（若存在）
+ * 拿不到摘要时返回空字符串，下载阶段会在日志中明确记录。
+ */
+async function resolveExpectedSha256(assets, targetAsset, axiosConfig) {
+  if (!targetAsset) return ''
+  const digest = typeof targetAsset.digest === 'string' ? targetAsset.digest.trim() : ''
+  if (/^sha256:[a-f0-9]{64}$/i.test(digest)) return digest.slice(7).toLowerCase()
+
+  const sumsAsset = assets.find((a) =>
+    /(sha256sums?|checksums?|sha256)/i.test(a.name || '') && /\.(txt|sha256)$/i.test(a.name || ''))
+  if (!sumsAsset || !sumsAsset.browser_download_url) return ''
+  try {
+    const url = resolveDownloadUrl(sumsAsset.browser_download_url, axiosConfig.mirrorUrl || '')
+    const { data } = await axios.get(url, { ...axiosConfig, responseType: 'text', timeout: 8000 })
+    const line = String(data || '').split(/\r?\n/).find((l) =>
+      l.toLowerCase().includes(String(targetAsset.name || '').toLowerCase()))
+    const match = line && line.match(/\b([a-f0-9]{64})\b/i)
+    return match ? match[1].toLowerCase() : ''
+  } catch (e) {
+    logger.warn('[Updater] 读取校验文件失败:', e.message)
+    return ''
+  }
+}
+
+/**
  * 检查最新版本
  * @param {object} options
  * @param {string} [options.currentVersion]
@@ -170,6 +198,10 @@ async function checkForUpdates(options = {}) {
     const rawDownloadUrl = targetAsset ? targetAsset.browser_download_url : release.html_url
     const finalDownloadUrl = resolveDownloadUrl(rawDownloadUrl, mirrorUrl)
     const displayAssetName = formatUpdateFileName(targetAsset ? targetAsset.name : '', remoteVersion)
+    const expectedSha256 = await resolveExpectedSha256(assets, targetAsset, {
+      ...axiosConfig,
+      mirrorUrl,
+    })
 
     logger.info('[Updater] 检查完成:', {
       currentVersion,
@@ -193,6 +225,7 @@ async function checkForUpdates(options = {}) {
       rawAssetName: targetAsset ? targetAsset.name : '',
       assetSize: targetAsset ? targetAsset.size : 0,
       assetSizeFormatted: targetAsset ? formatBytes(targetAsset.size) : '',
+      expectedSha256,
     }
 
     lastCheckCache = result
@@ -231,10 +264,40 @@ async function downloadUpdate(options = {}, onProgress = null) {
   }
 
   const finalUrl = resolveDownloadUrl(downloadUrl, mirrorUrl)
-  const targetDir = saveDir || app.getPath('downloads')
-  const outFileName = fileName || `Lingyin-Update-${Date.now()}.zip`
+  if (!/^https?:\/\//i.test(finalUrl)) {
+    throw new Error('更新下载链接协议无效')
+  }
+  if (saveDir && !path.isAbsolute(saveDir)) {
+    throw new Error('更新保存目录必须是绝对路径')
+  }
+  const targetDir = saveDir ? path.resolve(saveDir) : app.getPath('downloads')
+  try {
+    if (!fs.statSync(targetDir).isDirectory()) throw new Error('not a directory')
+  } catch (e) {
+    throw new Error('更新保存目录不存在或不是目录')
+  }
+  // 文件名只取 basename，剥离路径分隔符与控制字符，防止写出目标目录
+  const requestedName = path.basename(String(fileName || `Lingyin-Update-${Date.now()}.zip`))
+    // eslint-disable-next-line no-control-regex
+    .replace(/[<>:"|?*\x00-\x1f]/g, '_')
+  const outFileName = requestedName && requestedName !== '.' && requestedName !== '..'
+    ? requestedName
+    : `Lingyin-Update-${Date.now()}.zip`
   const finalFilePath = path.join(targetDir, outFileName)
   const tempFilePath = finalFilePath + '.download'
+  if (path.dirname(finalFilePath) !== targetDir) {
+    throw new Error('更新保存路径无效')
+  }
+
+  // 优先使用同一次 checkForUpdates 拿到的摘要，避免渲染层自行传入一个被替换的期望值
+  const cachedSha = lastCheckCache &&
+    unwrapDownloadUrl(downloadUrl) === lastCheckCache.rawDownloadUrl
+    ? lastCheckCache.expectedSha256
+    : ''
+  const expectedSha256 = (cachedSha || options.expectedSha256 || '').toLowerCase()
+  if (expectedSha256 && !/^[a-f0-9]{64}$/.test(expectedSha256)) {
+    throw new Error('更新包校验值格式无效')
+  }
 
   // 取消上一个进行中的下载
   cancelDownloadUpdate()
@@ -271,11 +334,13 @@ async function downloadUpdate(options = {}, onProgress = null) {
     let lastDownloaded = 0
 
     const writer = fs.createWriteStream(tempFilePath)
+    const hasher = crypto.createHash('sha256')
 
     return new Promise((resolve, reject) => {
       let isAborted = false
 
       response.data.on('data', (chunk) => {
+        hasher.update(chunk)
         downloadedBytes += chunk.length
         const now = Date.now()
         const timeDiff = now - lastTime
@@ -301,6 +366,18 @@ async function downloadUpdate(options = {}, onProgress = null) {
       writer.on('finish', () => {
         currentDownloadController = null
         try {
+          if (totalBytes > 0 && downloadedBytes !== totalBytes) {
+            throw new Error(`更新包下载不完整（${downloadedBytes}/${totalBytes} 字节）`)
+          }
+          if (expectedSha256) {
+            const actualSha256 = hasher.digest('hex')
+            if (actualSha256 !== expectedSha256) {
+              throw new Error('更新包 SHA-256 校验失败，已丢弃该文件')
+            }
+            logger.info('[Updater] 更新包 SHA-256 校验通过')
+          } else {
+            logger.warn('[Updater] 发布元数据未提供 SHA-256 摘要，跳过完整性校验')
+          }
           if (fs.existsSync(finalFilePath)) {
             fs.unlinkSync(finalFilePath)
           }
@@ -327,6 +404,9 @@ async function downloadUpdate(options = {}, onProgress = null) {
             fileSizeFormatted: formatBytes(downloadedBytes),
           })
         } catch (renameErr) {
+          try {
+            if (fs.existsSync(tempFilePath)) fs.unlinkSync(tempFilePath)
+          } catch (_) {}
           reject(renameErr)
         }
       })

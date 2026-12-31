@@ -1,5 +1,6 @@
 import { useState, useMemo, useCallback } from 'react'
 import { detectTrackVariants, getVariantDiffSummary } from '../utils/trackVariants'
+import { getPlaybackTime } from './usePlaybackTime'
 
 /**
  * 声态异构 · 音轨同态变体与无缝热切 Hook
@@ -15,7 +16,6 @@ import { detectTrackVariants, getVariantDiffSummary } from '../utils/trackVarian
 export function useTrackVariants({
   audioFiles = [],
   currentAudio = null,
-  currentTime = 0,
   playerRef = null,
   onSelectAudio = null,
   onToast = null,
@@ -60,37 +60,33 @@ export function useTrackVariants({
   }, [])
 
   // 4. 毫秒级无损跨轨同态热切 (Seamless Hot-Swap)
+  // 兼容两种入参：完整变体对象 { audio/track, label, icon, ... }（曲目列表药丸、变体胶囊、对比弹窗），
+  // 或直接传入原始音频对象 { path, name, ... }。
+  // 续播不再用 setInterval + playPause 轮询：切歌时把目标进度与是否续播交给 usePlayer/AudioPlayer，
+  // 由新音频在元数据就绪后一次性定位并决定是否自动播放，避免把已自动播放的新音频又 toggle 成暂停。
   const handleHotSwapVariant = useCallback(
     (targetVariant) => {
-      if (!targetVariant || !targetVariant.audio || !onSelectAudio) return
-      if (targetVariant.audio.path === currentAudio?.path) return
+      if (!targetVariant || !onSelectAudio) return
+      const targetAudio =
+        targetVariant.audio ||
+        targetVariant.track ||
+        (targetVariant.path ? targetVariant : null)
+      if (!targetAudio || !targetAudio.path) return
+      if (targetAudio.path === currentAudio?.path) return
 
       const wasPlaying = playerRef?.current?.isPlaying?.() ?? true
-      const liveTime = playerRef?.current?.getCurrentTime?.() || currentTime || 0
+      const liveTime = playerRef?.current?.getCurrentTime?.() || getPlaybackTime() || 0
 
-      // 切换音频
-      onSelectAudio(targetVariant.audio)
+      // 切换音频：新音轨就绪后定位到原进度；原为暂停态则保持暂停
+      onSelectAudio(targetAudio, undefined, { startAt: liveTime, autoPlay: wasPlaying })
 
-      // 目标音频就绪后无缝接续当前时间戳
-      const checkAndSeek = setInterval(() => {
-        if (playerRef?.current && playerRef.current.getDuration() > 0) {
-          playerRef.current.seekTo(liveTime)
-          if (wasPlaying) {
-            playerRef.current.playPause()
-          }
-          clearInterval(checkAndSeek)
-        }
-      }, 150)
-      setTimeout(() => clearInterval(checkAndSeek), 6000)
-
-      if (onToast) {
-        onToast({
-          type: 'info',
-          message: `声态热切：${targetVariant.icon} ${targetVariant.label}（已平滑对齐进度）`,
-        })
+      if (typeof onToast === 'function') {
+        const label = targetVariant.label || targetVariant.shortTag || targetAudio.name || '其他版本'
+        const icon = targetVariant.icon ? `${targetVariant.icon} ` : ''
+        onToast(`声态热切：${icon}${label}（已平滑对齐进度）`, 'info')
       }
     },
-    [currentAudio, currentTime, playerRef, onSelectAudio, onToast],
+    [currentAudio, playerRef, onSelectAudio, onToast],
   )
 
   // 5. 打开声学差异对比弹窗

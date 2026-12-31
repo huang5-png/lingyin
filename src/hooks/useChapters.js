@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useCallback } from 'react'
+import { usePlaybackSelector } from './usePlaybackTime'
 import {
   extractChaptersFromText,
   normalizeChapters,
@@ -8,7 +9,7 @@ import {
 /**
  * 音频剧情章节与时间戳标记管理 Hook
  */
-export function useChapters({ work, currentAudio, currentTime = 0, duration = 0, playerRef, onToast }) {
+export function useChapters({ work, currentAudio, duration = 0, playerRef, onToast }) {
   const [customChapters, setCustomChapters] = useState([])
 
   const storageKey = useMemo(() => {
@@ -55,10 +56,16 @@ export function useChapters({ work, currentAudio, currentTime = 0, duration = 0,
     return normalizeChapters(combined, duration)
   }, [autoExtractedChapters, customChapters, duration])
 
-  // 当前处于的章节
+  // 当前处于的章节：只订阅“章节 id”这个派生值，进度 tick 不会让上层整树重渲染，
+  // 章节切换时才触发一次 React 更新（徽标内容/高亮与旧实现一致）。
+  const activeChapterId = usePlaybackSelector((time) => {
+    const chapter = findActiveChapter(chapters, time)
+    return chapter ? chapter.id : null
+  })
   const activeChapter = useMemo(() => {
-    return findActiveChapter(chapters, currentTime)
-  }, [chapters, currentTime])
+    if (activeChapterId == null) return null
+    return chapters.find((chapter) => chapter.id === activeChapterId) || null
+  }, [chapters, activeChapterId])
 
   // 跳转到指定章节
   const handleSeekToChapter = useCallback(

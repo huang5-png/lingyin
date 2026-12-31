@@ -53,7 +53,6 @@ export const DEFAULT_SETTINGS = {
   autoCheckUpdate: true,
   githubMirror: 'https://ghfast.top/',
   autoSyncLibraryOnStart: true,
-  soundstageDefaultView: 'compass',
 }
 
 function loadSettings() {
@@ -61,8 +60,7 @@ function loadSettings() {
     const saved = localStorage.getItem('appSettings')
     if (saved) {
       const parsed = JSON.parse(saved)
-      // 快捷键整体替换会丢掉新增动作，这里统一走 normalizeShortcuts：
-      // 合并默认值 + 执行历史迁移（详见 utils/shortcuts.js）
+      // localStorage 仅作为首屏渲染的缓存；权威数据在 db.json，挂载后会以 DB 覆盖
       return { ...DEFAULT_SETTINGS, ...parsed, shortcuts: normalizeShortcuts(parsed.shortcuts) }
     }
   } catch (e) {}
@@ -76,13 +74,42 @@ export function useAppSettings({ playerRef, setShowLyric, showToast }) {
 
   // 始终指向最新的设置对象，保证增量更新不会合并到过期快照
   const settingsRef = useRef(settings)
+  const hasLocalMutationRef = useRef(false)
   useEffect(() => {
     settingsRef.current = settings
   }, [settings])
 
-  // 设置的唯一写入点：同步内存状态、localStorage、数据库，并触发相关副作用
+  // 启动时以数据库中的设置为权威来源（例如备份恢复或换机后 localStorage 可能过期）。
+  // 本次启动内用户已改过设置时不再用迟到的 DB 结果覆盖。
+  useEffect(() => {
+    let cancelled = false
+    const hydrateFromDB = async () => {
+      try {
+        const stored = await window.electronAPI?.dbGetSettings?.()
+        if (cancelled || hasLocalMutationRef.current) return
+        if (!stored || typeof stored !== 'object' || Object.keys(stored).length === 0) return
+        const merged = {
+          ...DEFAULT_SETTINGS,
+          ...stored,
+          shortcuts: normalizeShortcuts(stored.shortcuts),
+        }
+        settingsRef.current = merged
+        setSettings(merged)
+        setViewMode(merged.viewMode || 'grid')
+        setLocalShowLyric(merged.showLyric)
+        localStorage.setItem('appSettings', JSON.stringify(merged))
+      } catch (e) {
+        console.warn('读取数据库设置失败，继续使用本地缓存:', e?.message)
+      }
+    }
+    hydrateFromDB()
+    return () => { cancelled = true }
+  }, [])
+
+  // 设置的唯一写入点：同步内存状态、数据库（权威）与 localStorage（缓存），并触发相关副作用
   const commitSettings = useCallback(
     (next) => {
+      hasLocalMutationRef.current = true
       settingsRef.current = next
       setSettings(next)
       localStorage.setItem('appSettings', JSON.stringify(next))

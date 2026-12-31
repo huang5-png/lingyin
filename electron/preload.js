@@ -4,6 +4,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   openDirectory: () => ipcRenderer.invoke('dialog:openDirectory'),
   readDir: (dirPath) => ipcRenderer.invoke('fs:readDir', dirPath),
   readFile: (filePath, encoding) => ipcRenderer.invoke('fs:readFile', filePath, encoding),
+  grantReadAccess: (paths) => ipcRenderer.invoke('fs:grantReadAccess', paths),
   fileExists: (filePath) => ipcRenderer.invoke('fs:fileExists', filePath),
   stat: (filePath) => ipcRenderer.invoke('fs:stat', filePath),
   pathJoin: (...parts) => ipcRenderer.invoke('path:join', ...parts),
@@ -14,6 +15,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   dlsiteGetDetail: (rjCode) => ipcRenderer.invoke('dlsite:detail', rjCode),
   dbGetAllWorks: () => ipcRenderer.invoke('db:getAllWorks'),
   dbAddWork: (work) => ipcRenderer.invoke('db:addWork', work),
+  dbAddWorks: (works) => ipcRenderer.invoke('db:addWorks', works),
   dbUpdateWork: (id, data) => ipcRenderer.invoke('db:updateWork', id, data),
   dbSetWorksAudioFiles: (entries) => ipcRenderer.invoke('db:setWorksAudioFiles', entries),
   dbDeleteWork: (id) => ipcRenderer.invoke('db:deleteWork', id),
@@ -275,4 +277,3 @@ contextBridge.exposeInMainWorld('electronAPI', {
     return () => ipcRenderer.removeListener('mediaSync:scrapeProgress', handler)
   },
 })
-

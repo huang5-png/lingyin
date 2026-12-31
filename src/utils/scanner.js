@@ -218,11 +218,33 @@ export function findAllSubtitlesForAudio(audioName, subtitleFiles, audioPath) {
   const audioBase = getBasename(audioName).toLowerCase()
   const audioClean = cleanDisplayName(getBasename(audioName)).toLowerCase()
   const audioDir = audioPath ? audioPath.replace(/[^\\/]+$/, '').toLowerCase() : ''
+  // 递归剥离音频/字幕扩展名：在线字幕常见 "Track01：xxx.wav.vtt" / "...txt"，
+  // 音频可能是 "Track01：xxx.m4a"，只剥一层会匹配失败甚至错配到别的 Track。
+  const stripAllExt = (name) => {
+    let base = getBasename(name || '')
+    for (let i = 0; i < 6; i++) {
+      const ext = getExtension(base).toLowerCase()
+      if (AUDIO_EXTENSIONS.includes(ext) || SUBTITLE_EXTENSIONS.includes(ext)) base = getBasename(base)
+      else break
+    }
+    return base.trim().toLowerCase()
+  }
+  const trackToken = (name) => {
+    const s = String(name || '')
+    const m = s.match(/(?:^|[^a-z])track[\s_.-]*0*(\d{1,3})/i) || s.match(/第\s*0*(\d{1,3})\s*(?:轨|章|话|曲|篇)?/)
+    return m ? String(parseInt(m[1], 10)) : null
+  }
+  const audioNormStem = stripAllExt(audioName)
+  const audioTrackNo = trackToken(audioName)
   const results = []
 
   for (const subFile of subtitleFiles) {
     const subBase = getBasename(subFile.name)
     const subBaseLower = subBase.toLowerCase()
+    const subNormStem = stripAllExt(subFile.name)
+    const subTrackNo = trackToken(subFile.name)
+    // 明确属于不同轨（Track01 字幕配 Track02 音频）直接排除，避免字符相似度误配
+    if (audioTrackNo && subTrackNo && audioTrackNo !== subTrackNo) continue
     const format = getExtension(subFile.name).slice(1).toLowerCase()
     const language = detectLanguage(subBase)
     const translated = isTranslated(subBase)
@@ -230,7 +252,9 @@ export function findAllSubtitlesForAudio(audioName, subtitleFiles, audioPath) {
 
     let matchScore = 0
 
-    if (subBaseLower === audioBase) {
+    if (audioNormStem && subNormStem && audioNormStem === subNormStem) {
+      matchScore = 95
+    } else if (subBaseLower === audioBase) {
       matchScore = 100
     } else if (subBaseLower.replace(/^【字幕】/i, '').trim() === audioBase) {
       matchScore = 95

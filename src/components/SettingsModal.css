@@ -4,14 +4,14 @@
   left: 0;
   right: 0;
   bottom: 0;
-  background: rgba(0, 0, 0, 0.5);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background: rgba(27, 25, 19, 0.55);
+  /* 不使用 backdrop-filter：Electron/Android WebView 下与子元素 transform 动画叠加会
+     出现合成层残影（弹窗主体透明、只剩标题栏）。改为纯色遮罩 + 纯透明度淡入，稳定不闪。 */
   display: flex;
   align-items: center;
   justify-content: center;
   z-index: var(--z-index-modal);
-  animation: settingsFadeIn 0.2s var(--transition-ease-out);
+  animation: settingsFadeIn 0.18s var(--transition-ease-out);
 }
 
 @keyframes settingsFadeIn {
@@ -24,23 +24,24 @@
   max-width: 92vw;
   max-height: 82vh;
   background: var(--bg-secondary);
+  background-color: var(--bg-secondary, #f5f4ef);
   border-radius: var(--radius-xl);
   border: 1px solid var(--card-border);
   box-shadow: var(--shadow-xl), 0 0 80px rgba(201, 100, 66, 0.08);
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  animation: settingsModalIn 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  isolation: isolate;
+  /* 只做透明度淡入，不做 translate/scale 位移动画，避免 WebView/Electron 合成残影 */
+  animation: settingsModalIn 0.18s ease-out;
 }
 
 @keyframes settingsModalIn {
   from {
     opacity: 0;
-    transform: translateY(20px) scale(0.97);
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
   }
 }
 

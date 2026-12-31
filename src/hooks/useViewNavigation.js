@@ -50,13 +50,19 @@ export function useViewNavigation({ showToast }) {
   }, [])
 
   const handlePlayerCoverClick = useCallback(
-    ({ playingWork, onToggleImmersive }) => {
+    ({ playingWork, onToggleImmersive, onRestoreOnlineWork, hasAudioFiles = true }) => {
       if (!playingWork) return
 
-      if (selectedWork?.id !== playingWork.id) {
+      const needSwitchWork = selectedWork?.id !== playingWork.id
+      const needRestoreOnline = !!playingWork.isOnline && (needSwitchWork || !hasAudioFiles)
+      if (needSwitchWork || needRestoreOnline) {
         if (playingWork.isOnline) {
           setCurrentView('discover')
-          setSelectedWork(playingWork)
+          if (typeof onRestoreOnlineWork === 'function') {
+            onRestoreOnlineWork(playingWork)
+          } else {
+            setSelectedWork(playingWork)
+          }
         } else {
           setCurrentView('library')
           setSelectedWork(playingWork)

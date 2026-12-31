@@ -637,6 +637,27 @@
   background: rgba(201, 100, 66, 0.18);
 }
 
+.action-btn.play-all-btn {
+  background: var(--accent-gradient);
+  border-color: var(--accent-primary);
+  color: var(--text-on-accent, #ffffff);
+}
+
+.action-btn.play-all-btn:hover:not(:disabled) {
+  background: var(--accent-gradient);
+  color: var(--text-on-accent, #ffffff);
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(201, 100, 66, 0.28);
+}
+
+.action-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+}
+
 .action-btn.favorite-btn.favorited {
   background: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary));
   border-color: var(--accent-primary);
@@ -1481,38 +1502,6 @@
 .cv-astral-btn:hover {
   opacity: 1;
   transform: scale(1.2);
-}
-
-/* 声景空间图腾微章 */
-.scenery-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 10px;
-  background: linear-gradient(135deg, rgba(56, 189, 248, 0.12), rgba(129, 140, 248, 0.08));
-  border: 1px solid rgba(56, 189, 248, 0.25);
-  border-radius: var(--radius-full, 9999px);
-  font-size: 11px;
-  color: var(--accent-primary, #38bdf8);
-  font-weight: 500;
-  transition: all 0.2s ease;
-  user-select: none;
-}
-
-.scenery-badge:hover {
-  background: linear-gradient(135deg, rgba(56, 189, 248, 0.2), rgba(129, 140, 248, 0.15));
-  border-color: rgba(56, 189, 248, 0.45);
-  transform: translateY(-1px);
-  box-shadow: 0 2px 8px rgba(56, 189, 248, 0.15);
-}
-
-.scenery-badge-icon {
-  font-size: 13px;
-  line-height: 1;
-}
-
-.scenery-badge-text {
-  letter-spacing: 0.02em;
 }
 
 /* 曲目列表变体折叠切换按钮 */

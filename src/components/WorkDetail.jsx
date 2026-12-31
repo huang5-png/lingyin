@@ -2,8 +2,15 @@ import { useState, useRef, useMemo, useEffect, memo } from 'react'
 import './WorkDetail.css'
 import { buildDirectoryTree } from '@/utils/scanner'
 import { detectFranchiseSeries } from '@/utils/seriesMatcher'
-import { detectWorkScenery } from '@/utils/soundscapeAnalyzer'
 import StateView from './StateView'
+import { formatMediaTime } from '../utils/format'
+import {
+  PlayIcon,
+  BookIcon,
+  StarIcon,
+  LayersIcon,
+  CloseIcon,
+} from './Icons'
 
 // 曲目骨架屏组件
 const TrackSkeletonItem = memo(function TrackSkeletonItem({ hasDuration = true }) {
@@ -57,8 +64,6 @@ const WorkDetail = memo(function WorkDetail({
   collapseVariants = true,
   onToggleCollapseVariants = null,
   onHotSwapVariant = null,
-  // 声景情境透镜
-  onSelectScenery = null,
 }) {
   const [showEditor, setShowEditor] = useState(false)
   const [editData, setEditData] = useState(work || {})
@@ -89,10 +94,6 @@ const WorkDetail = memo(function WorkDetail({
   const franchise = useMemo(() => {
     return detectFranchiseSeries(work, allWorks)
   }, [work, allWorks])
-
-  const sceneryAnalysis = useMemo(() => {
-    return detectWorkScenery(work)
-  }, [work])
 
   const currentDir = useMemo(() => {
     if (!directoryTree) return null
@@ -142,11 +143,26 @@ const WorkDetail = memo(function WorkDetail({
     }
   }
 
+  // 递归查找当前目录下第一首可播音频（兼容所有音轨都在子目录内的作品）
+  const firstPlayableAudio = useMemo(() => {
+    const findFirstInNode = (node) => {
+      if (!node || !Array.isArray(node.children)) return null
+      const direct = node.children.find((c) => !c.isDirectory)
+      if (direct) return direct
+      for (const child of node.children) {
+        if (child.isDirectory) {
+          const nested = findFirstInNode(child)
+          if (nested) return nested
+        }
+      }
+      return null
+    }
+    return findFirstInNode(currentDir) || (Array.isArray(audioFiles) && audioFiles.length > 0 ? audioFiles[0] : null)
+  }, [currentDir, audioFiles])
+
   const handlePlayAll = () => {
-    if (!currentDir || currentDir.children.length === 0) return
-    const firstAudio = currentDir.children.find(c => !c.isDirectory)
-    if (firstAudio) {
-      onSelectAudio(firstAudio)
+    if (firstPlayableAudio) {
+      onSelectAudio(firstPlayableAudio)
     }
   }
 
@@ -203,9 +219,7 @@ const WorkDetail = memo(function WorkDetail({
 
   const formatDuration = (seconds) => {
     if (!seconds) return null
-    const mins = Math.floor(seconds / 60)
-    const secs = Math.floor(seconds % 60)
-    return `${mins}:${secs.toString().padStart(2, '0')}`
+    return formatMediaTime(seconds)
   }
 
   const handleOpenDLsite = () => {
@@ -273,20 +287,10 @@ const WorkDetail = memo(function WorkDetail({
             <div className="work-meta-row">
               {work.rating > 0 && <span className="rating"><svg className="star-icon" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" strokeWidth="1" strokeLinecap="round" strokeLinejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg> {work.rating.toFixed(2)}</span>}
               {work.circle && <span className="circle clickable" onClick={() => onCircleClick?.(getTranslatedText?.(work.circle) || work.circle)} title="点击筛选此社团">社团: {getTranslatedText?.(work.circle) || work.circle}</span>}
-              {sceneryAnalysis?.primaryScenery && (
-                <span
-                  className="scenery-badge clickable"
-                  onClick={() => onSelectScenery?.(sceneryAnalysis.primaryScenery.id)}
-                  title={`识别为空间声景「${sceneryAnalysis.primaryScenery.name}」：${sceneryAnalysis.primaryScenery.description}。点击在声景透镜中筛选`}
-                >
-                  <span className="scenery-badge-icon">{sceneryAnalysis.primaryScenery.icon}</span>
-                  <span className="scenery-badge-text">{sceneryAnalysis.primaryScenery.name}</span>
-                </span>
-              )}
             </div>
             {franchise && (
               <div className="work-franchise-bar">
-                <span className="franchise-flag">📚 同系列</span>
+                <span className="franchise-flag"><BookIcon size={13} /> 同系列</span>
                 <span className="franchise-stem-name">{franchise.franchiseName}</span>
                 <span className="franchise-part-text">第 {franchise.currentPartIndex} 部 / 共 {franchise.totalParts} 部</span>
                 <div className="franchise-nav-actions">
@@ -331,7 +335,7 @@ const WorkDetail = memo(function WorkDetail({
                         }}
                         title={`查看「${cv}」声优星盘档案`}
                       >
-                        🌟
+                        <StarIcon size={12} />
                       </button>
                     )}
                   </span>
@@ -443,6 +447,15 @@ const WorkDetail = memo(function WorkDetail({
             )}
             <div className="work-actions">
               <button
+                className="action-btn primary play-all-btn"
+                onClick={handlePlayAll}
+                disabled={isLoadingTracks || hasTracksError || !firstPlayableAudio}
+                title="开始播放作品音频"
+              >
+                <PlayIcon size={15} />
+                播放全部
+              </button>
+              <button
                 className={`action-btn favorite-btn ${isFavorite ? 'favorited' : ''}`}
                 onClick={() => onToggleFavorite?.(work)}
                 title={isFavorite ? '取消收藏' : '添加收藏'}
@@ -498,7 +511,7 @@ const WorkDetail = memo(function WorkDetail({
                   )}
                 </div>
               )}
-              <button className="action-btn primary" onClick={handleEdit}>
+              <button className="action-btn" onClick={handleEdit}>
                 <svg className="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                   <circle cx="12" cy="12" r="3"/>
                   <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06A1.65 1.65 0 0 0 4.6 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06A1.65 1.65 0 0 0 19.32 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>
@@ -553,7 +566,7 @@ const WorkDetail = memo(function WorkDetail({
                 onClick={onToggleCollapseVariants}
                 title={collapseVariants ? '当前已聚合同态变体，点击展开全部衍生音轨' : '当前展示全部音轨，点击智能折叠聚合同态变体'}
               >
-                <span className="variant-toggle-icon">🧬</span>
+                <span className="variant-toggle-icon"><LayersIcon size={13} /></span>
                 <span className="variant-toggle-label">{collapseVariants ? '变体聚合' : '完整展开'}</span>
               </button>
             )}
@@ -561,7 +574,7 @@ const WorkDetail = memo(function WorkDetail({
               {isLoadingTracks ? '加载中...' : hasTracksError ? '加载失败' : `${audioFiles.length} 首`}
             </span>
             {hasTracksError && onReloadTracks && (
-              <button className="retry-btn" onClick={onReloadTracks}>
+              <button className="retry-btn" onClick={() => onReloadTracks()}>
                 重试
               </button>
             )}
@@ -585,8 +598,21 @@ const WorkDetail = memo(function WorkDetail({
               title="曲目列表加载失败"
               action={
                 onReloadTracks && (
-                  <button className="retry-btn-large" onClick={onReloadTracks}>
+                  <button className="retry-btn-large" onClick={() => onReloadTracks()}>
                     点击重试
+                  </button>
+                )
+              }
+            />
+          ) : work.isOnline && audioFiles.length === 0 ? (
+            <StateView
+              type="empty"
+              iconType="empty"
+              title="暂无可播放曲目"
+              action={
+                onReloadTracks && (
+                  <button className="retry-btn-large" onClick={() => onReloadTracks()}>
+                    重新加载
                   </button>
                 )
               }
@@ -662,9 +688,10 @@ const WorkDetail = memo(function WorkDetail({
                               onClick={() => {
                                 if (isThisActive) return
                                 if (currentAudio && group.variants.some(gv => gv.track.path === currentAudio.path) && onHotSwapVariant) {
-                                  onHotSwapVariant(v.track)
+                                  // 热切接口接收完整变体对象（含 audio/track、label、icon），保证切换同组版本时生效
+                                  onHotSwapVariant(v)
                                 } else {
-                                  onSelectAudio(v.track)
+                                  onSelectAudio(v.audio || v.track)
                                 }
                               }}
                               title={`${v.variantInfo.label} (${v.track.name}) - 点击${isThisActive ? '当前播放中' : '无缝热切'}`}
@@ -742,8 +769,8 @@ const WorkDetail = memo(function WorkDetail({
           <div className="modal" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <h3>编辑元数据</h3>
-              <button className="close-btn" onClick={() => setShowEditor(false)}>
-                ✕
+              <button className="close-btn" onClick={() => setShowEditor(false)} aria-label="关闭">
+                <CloseIcon size={16} />
               </button>
             </div>
             <div className="modal-body">

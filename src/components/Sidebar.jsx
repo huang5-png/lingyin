@@ -4,7 +4,6 @@ import './DiscoverView.css'
 import StateView from './StateView'
 import WorkCard from './WorkCard'
 import WorkRow from './WorkRow'
-import SoundscapeFilterBar from './SoundscapeFilterBar'
 import { useVirtualScroll } from '@/hooks/useVirtualScroll'
 
 const GRID_ITEM_HEIGHT = 240
@@ -62,12 +61,9 @@ function Sidebar({
   sortBy,
   sortOrder,
   onSortChange,
-  // 声景透镜
-  activeScenery = null,
-  onSelectScenery = null,
-  sceneryCounts = null,
 }) {
   const [searchQuery, setSearchQuery] = useState('')
+  const [showFilters, setShowFilters] = useState(false)
   const [showGroups, setShowGroups] = useState(true)
   const [editingGroupId, setEditingGroupId] = useState(null)
   const [editingGroupName, setEditingGroupName] = useState('')
@@ -80,12 +76,14 @@ function Sidebar({
   const scrollRestoreTimerRef = useRef(null)
   const scrollPositionSavedRef = useRef(false)
 
-  const loadWorkProgress = useCallback(async () => {
+  const loadWorkProgress = useCallback(async (isSilent = false) => {
     if (!works || works.length === 0) {
       setWorkProgressMap({})
       return
     }
-    setProgressLoading(true)
+    if (!isSilent) {
+      setProgressLoading(true)
+    }
     try {
       if (window.electronAPI?.dbGetAllWorksProgress) {
         const allProgress = await window.electronAPI.dbGetAllWorksProgress()
@@ -113,7 +111,9 @@ function Sidebar({
     } catch (e) {
       console.error('Failed to load work progress:', e)
     } finally {
-      setProgressLoading(false)
+      if (!isSilent) {
+        setProgressLoading(false)
+      }
     }
   }, [works])
 
@@ -122,6 +122,23 @@ function Sidebar({
       loadWorkProgress()
     }, 300)
     return () => clearTimeout(timer)
+  }, [loadWorkProgress])
+
+  // 播放过程中每 15 秒静默同步一次各作品的收听进度；窗口重获焦点时也立即静默刷新
+  useEffect(() => {
+    const interval = setInterval(() => {
+      loadWorkProgress(true)
+    }, 15000)
+
+    const handleFocus = () => {
+      loadWorkProgress(true)
+    }
+    window.addEventListener('focus', handleFocus)
+
+    return () => {
+      clearInterval(interval)
+      window.removeEventListener('focus', handleFocus)
+    }
   }, [loadWorkProgress])
 
   const filteredWorks = useMemo(() => {
@@ -139,6 +156,14 @@ function Sidebar({
       return title.includes(query) || rjCode.includes(query) || cvs.includes(query) || circle.includes(query) || folderName.includes(query) || tags.includes(query)
     })
   }, [works, searchQuery])
+
+  const activeFilterCount = useMemo(() => {
+    let count = 0
+    if (cvFilter) count += 1
+    if (circleFilter) count += 1
+    if (!isFavoritesView && activeGroupId && activeGroupId !== 'all') count += 1
+    return count
+  }, [cvFilter, circleFilter, activeGroupId, isFavoritesView])
 
   const maxTagCount = useMemo(() => {
     if (viewMode !== 'list') return 0
@@ -344,16 +369,56 @@ function Sidebar({
                 onClick={onToggleBulkMode}
                 title={bulkMode ? '退出批量选择' : '批量选择'}
               >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <rect x="3" y="3" width="7" height="7"/>
-                  <rect x="14" y="3" width="7" height="7"/>
-                  <rect x="14" y="14" width="7" height="7"/>
-                  <rect x="3" y="14" width="7" height="7"/>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                  <polyline points="9 11 12 14 22 4" />
+                  <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
                 </svg>
               </button>
             )}
           </div>
         </div>
+        <div className="library-search-row">
+          <div className="filter-group search-group">
+            <input
+              type="text"
+              className="search-input"
+              placeholder="搜索作品名称 / RJ号 / CV / 社团..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
+          </div>
+          <button
+            type="button"
+            className={`filter-toggle-btn ${showFilters ? 'active' : ''}`}
+            onClick={() => setShowFilters((prev) => !prev)}
+            aria-expanded={showFilters}
+            aria-controls="library-filter-panel"
+            title={showFilters ? '收起筛选' : '展开筛选'}
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <line x1="21" y1="4" x2="14" y2="4"/>
+              <line x1="10" y1="4" x2="3" y2="4"/>
+              <line x1="21" y1="12" x2="12" y2="12"/>
+              <line x1="8" y1="12" x2="3" y2="12"/>
+              <line x1="21" y1="20" x2="16" y2="20"/>
+              <line x1="12" y1="20" x2="3" y2="20"/>
+              <line x1="14" y1="2" x2="14" y2="6"/>
+              <line x1="8" y1="10" x2="8" y2="14"/>
+              <line x1="16" y1="18" x2="16" y2="22"/>
+            </svg>
+            <span>筛选</span>
+            {activeFilterCount > 0 && (
+              <span className="filter-count-badge" aria-label={`已启用 ${activeFilterCount} 项筛选`}>
+                {activeFilterCount}
+              </span>
+            )}
+            <svg className="filter-toggle-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <polyline points="6 9 12 15 18 9"/>
+            </svg>
+          </button>
+        </div>
+        {showFilters && (
+        <div className="library-filter-panel" id="library-filter-panel">
         {!isFavoritesView && (
           <div className="folder-groups-section">
           <div className="folder-groups-header" onClick={() => setShowGroups(prev => !prev)}>
@@ -520,22 +585,6 @@ function Sidebar({
           </div>
         )}
         <div className="sidebar-filters">
-          <div className="filter-group search-group">
-            <input
-              type="text"
-              className="search-input"
-              placeholder="搜索作品名称 / RJ号 / CV / 社团..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-            />
-          </div>
-          {onSelectScenery && (
-            <SoundscapeFilterBar
-              activeScenery={activeScenery}
-              onSelectScenery={onSelectScenery}
-              sceneryCounts={sceneryCounts}
-            />
-          )}
           <div className="filter-row">
             <div className="filter-group filter-half">
               <label>CV 筛选</label>
@@ -598,6 +647,8 @@ function Sidebar({
             </div>
           </div>
         </div>
+        </div>
+        )}
         {bulkMode && (
           <div className="bulk-action-bar">
             <div className="bulk-select-all">

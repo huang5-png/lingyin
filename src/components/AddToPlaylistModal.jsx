@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, memo } from 'react'
+import { CloseIcon } from './Icons'
 import './PlaylistView.css'
 
 const AddToPlaylistModal = memo(function AddToPlaylistModal({ target, onClose, onToast }) {
@@ -85,7 +86,7 @@ const AddToPlaylistModal = memo(function AddToPlaylistModal({ target, onClose, o
       <div className="modal add-to-playlist-modal" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <h3>加入播放列表</h3>
-          <button className="close-btn" onClick={onClose}>✕</button>
+          <button className="close-btn" onClick={onClose} aria-label="关闭"><CloseIcon size={16} /></button>
         </div>
         <div className="modal-body">
           <div className="add-to-playlist-target-info">

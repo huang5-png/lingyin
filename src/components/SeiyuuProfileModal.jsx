@@ -1,4 +1,5 @@
 import { memo, useEffect } from 'react'
+import { MicIcon, CloseIcon, SparklesIcon, UsersIcon, TrophyIcon, SearchIcon, RadioIcon } from './Icons'
 import './SeiyuuProfileModal.css'
 
 const SeiyuuProfileModal = memo(function SeiyuuProfileModal({
@@ -31,14 +32,14 @@ const SeiyuuProfileModal = memo(function SeiyuuProfileModal({
         {/* 弹窗头部 */}
         <div className="seiyuu-modal-header">
           <div className="seiyuu-title-block">
-            <span className="seiyuu-avatar-icon">🎙️</span>
+            <span className="seiyuu-avatar-icon"><MicIcon size={22} /></span>
             <div>
               <div className="seiyuu-role-badge">SEIYUU ASTRAL PROFILE</div>
               <h2 className="seiyuu-name-title">{profileData.cvName}</h2>
             </div>
           </div>
-          <button className="seiyuu-close-btn" onClick={onClose} title="关闭 (Esc)">
-            ✕
+          <button className="seiyuu-close-btn" onClick={onClose} title="关闭 (Esc)" aria-label="关闭">
+            <CloseIcon size={16} />
           </button>
         </div>
 
@@ -68,7 +69,7 @@ const SeiyuuProfileModal = memo(function SeiyuuProfileModal({
             {/* 声线风味特征星云 */}
             <div className="seiyuu-section">
               <h4 className="seiyuu-section-title">
-                <span className="section-icon">✨</span>
+                <span className="section-icon"><SparklesIcon size={14} /></span>
                 声线风味特征星云
               </h4>
               <div className="seiyuu-flavor-cloud">
@@ -92,7 +93,7 @@ const SeiyuuProfileModal = memo(function SeiyuuProfileModal({
             {/* 合作社团足迹 */}
             <div className="seiyuu-section">
               <h4 className="seiyuu-section-title">
-                <span className="section-icon">🎪</span>
+                <span className="section-icon"><UsersIcon size={14} /></span>
                 常驻合作社团
               </h4>
               <div className="seiyuu-circles-list">
@@ -120,7 +121,7 @@ const SeiyuuProfileModal = memo(function SeiyuuProfileModal({
           <div className="seiyuu-content-right">
             <div className="seiyuu-section">
               <h4 className="seiyuu-section-title">
-                <span className="section-icon">🏆</span>
+                <span className="section-icon"><TrophyIcon size={14} /></span>
                 精选收录代表作
               </h4>
               <div className="seiyuu-works-grid">
@@ -137,7 +138,7 @@ const SeiyuuProfileModal = memo(function SeiyuuProfileModal({
                     {work.cover ? (
                       <img src={work.cover} alt="cover" className="work-mini-thumb" />
                     ) : (
-                      <div className="work-mini-thumb-fallback">🎙️</div>
+                      <div className="work-mini-thumb-fallback"><MicIcon size={16} /></div>
                     )}
                     <div className="work-mini-info">
                       <div className="work-mini-title">{work.title || work.folderName}</div>
@@ -157,7 +158,7 @@ const SeiyuuProfileModal = memo(function SeiyuuProfileModal({
         <div className="seiyuu-modal-footer">
           <div className="seiyuu-footer-left">
             <button className="seiyuu-filter-btn" onClick={onFilterThisCV}>
-              🔍 在媒体库中筛选该声优
+              <SearchIcon size={14} /> 在媒体库中筛选该声优
             </button>
           </div>
           <div className="seiyuu-footer-right">
@@ -165,7 +166,7 @@ const SeiyuuProfileModal = memo(function SeiyuuProfileModal({
               关闭
             </button>
             <button className="btn-primary seiyuu-radio-btn" onClick={onStartRadio}>
-              <span className="radio-wave-icon">📻</span>
+              <span className="radio-wave-icon"><RadioIcon size={15} /></span>
               开启「{profileData.cvName}」心动专属电台
             </button>
           </div>

@@ -1,4 +1,5 @@
 import { useState, useEffect, memo, useCallback } from 'react';
+import { CheckIcon, CloseIcon, AlertTriangleIcon } from './Icons';
 import './SettingsModal.css';
 import KeyboardShortcutsPanel from './KeyboardShortcutsPanel';
 import { THEME_PRESETS } from '../utils/themePresets';
@@ -676,8 +677,8 @@ const SettingsModal = memo(function SettingsModal({ isOpen, onClose, onSave, cur
                   }}
                 >
                   {testAiStatus === 'testing' ? '测试中...' :
-                   testAiStatus === 'success' ? '✓ 连接成功' :
-                   testAiStatus === 'error' ? '✗ 连接失败' :
+                   testAiStatus === 'success' ? <><CheckIcon size={13} /> 连接成功</> :
+                   testAiStatus === 'error' ? <><CloseIcon size={13} /> 连接失败</> :
                    '测试连接'}
                 </button>
               </div>
@@ -819,67 +820,6 @@ const SettingsModal = memo(function SettingsModal({ isOpen, onClose, onSave, cur
             </div>
           </div>
         )}
-      </div>
-
-      <div className="settings-section">
-        <div className="settings-section-title">音频可视化</div>
-        <div className="setting-item">
-          <div className="setting-info">
-            <div className="setting-label">显示频谱</div>
-            <div className="setting-desc">在播放器和沉浸式模式中显示音频频谱动画</div>
-          </div>
-          <div className="setting-control">
-            <label className="toggle-switch">
-              <input
-                type="checkbox"
-                checked={settings.showSpectrum !== false}
-                onChange={(e) => setSettings((p) => ({ ...p, showSpectrum: e.target.checked }))}
-              />
-              <span className="toggle-slider" />
-            </label>
-          </div>
-        </div>
-        <div className="setting-item">
-          <div className="setting-info">
-            <div className="setting-label">可视化模式</div>
-            <div className="setting-desc">选择频谱可视化的显示样式</div>
-          </div>
-          <div className="setting-control">
-            <select
-              className="settings-select"
-              value={settings.spectrumMode || 'bars'}
-              onChange={(e) => setSettings((p) => ({ ...p, spectrumMode: e.target.value }))}
-              disabled={settings.showSpectrum === false}
-            >
-              <option value="bars">柱状图</option>
-              <option value="wave">波形图</option>
-              <option value="circle">圆形频谱</option>
-            </select>
-          </div>
-        </div>
-        <div className="setting-item">
-          <div className="setting-info">
-            <div className="setting-label">灵敏度</div>
-            <div className="setting-desc">调整频谱动画的反应灵敏度</div>
-          </div>
-          <div className="setting-control">
-            <div className="setting-slider-wrapper">
-              <input
-                type="range"
-                min="0.5"
-                max="3"
-                step="0.1"
-                value={settings.spectrumSensitivity || 1.5}
-                onChange={(e) => setSettings((p) => ({ ...p, spectrumSensitivity: parseFloat(e.target.value) }))}
-                className="setting-slider"
-                disabled={settings.showSpectrum === false}
-              />
-              <span className="setting-slider-value">
-                {settings.spectrumSensitivity || 1.5}x
-              </span>
-            </div>
-          </div>
-        </div>
       </div>
     </div>
   );
@@ -1340,51 +1280,6 @@ const SettingsModal = memo(function SettingsModal({ isOpen, onClose, onSave, cur
           </div>
         )}
       </div>
-      <div className="settings-section">
-        <div className="settings-section-title">双耳声场与助眠座舱</div>
-        <div className="setting-item">
-          <div className="setting-info">
-            <div className="setting-label">声场罗盘默认视图</div>
-            <div className="setting-desc">右侧 Compass 标签页与浮层罗盘的默认形态</div>
-          </div>
-          <div className="setting-control">
-            <select
-              className="settings-select"
-              value={settings.soundstageDefaultView || 'compass'}
-              onChange={(e) => setSettings((p) => ({ ...p, soundstageDefaultView: e.target.value }))}
-            >
-              <option value="compass">180° 全景声学罗盘</option>
-              <option value="meters">双耳声压电平柱</option>
-            </select>
-          </div>
-        </div>
-        <div className="setting-item">
-          <div className="setting-info">
-            <div className="setting-label">深眠呼吸默认节律</div>
-            <div className="setting-desc">进入助眠座舱时首选的呼吸调息模式</div>
-          </div>
-          <div className="setting-control">
-            <select
-              className="settings-select"
-              value={settings.breathingDefaultPattern || '4-7-8'}
-              onChange={(e) => setSettings((p) => ({ ...p, breathingDefaultPattern: e.target.value }))}
-            >
-              <option value="4-7-8">4-7-8 深度助眠（舒缓促眠）</option>
-              <option value="box">4-4-4-4 箱式平息（快速平复）</option>
-              <option value="balance">5-5 心脑共振（自主神经平衡）</option>
-            </select>
-          </div>
-        </div>
-        <div className="setting-item">
-          <div className="setting-info">
-            <div className="setting-label">原汁原味声音哲学</div>
-            <div className="setting-desc">坚守原生录音母带零污染，声场分析完全只读，不施加任何均衡器或人造白噪音 DSP 处理</div>
-          </div>
-          <div className="setting-control">
-            <span style={{ fontSize: '12px', color: 'var(--accent, #c96442)', fontWeight: '600' }}>✓ 纯净直通</span>
-          </div>
-        </div>
-      </div>
     </div>
   );
 
@@ -1451,6 +1346,9 @@ const SettingsModal = memo(function SettingsModal({ isOpen, onClose, onSave, cur
           detail: importRes.importedKeys.join('、'),
         });
         await loadDataStats();
+        // 作品列表、设置、播放队列等都在内存中缓存，导入后重新加载渲染进程
+        onRefreshLibrary?.();
+        setTimeout(() => window.location.reload(), 800);
       } else {
         setImportResult({ type: 'error', message: `导入失败：${importRes.error}` });
       }
@@ -1565,7 +1463,7 @@ const SettingsModal = memo(function SettingsModal({ isOpen, onClose, onSave, cur
           {isImporting ? '导入中...' : '选择文件并导入'}
         </button>
         <div className="import-warning">
-          ⚠️ 覆盖模式将删除所有现有数据，请谨慎操作
+          <AlertTriangleIcon size={14} /> 覆盖模式将删除所有现有数据，请谨慎操作
         </div>
       </div>
 
@@ -1625,7 +1523,7 @@ const SettingsModal = memo(function SettingsModal({ isOpen, onClose, onSave, cur
   const renderAboutTab = () => (
     <div className="settings-tab-content about-tab">
       <div className="about-logo">
-        <img src="/app-icon.png" alt="聆音" className="about-icon-img" />
+              <img src={`${import.meta.env.BASE_URL}app-icon.png`} alt="聆音" className="about-icon-img" />
       </div>
       <div className="about-name">聆音 Lingyin</div>
       <div className="about-version">版本 {appVersion ? `v${appVersion}` : 'v1.50.1'}</div>
@@ -1664,7 +1562,7 @@ const SettingsModal = memo(function SettingsModal({ isOpen, onClose, onSave, cur
           {checkUpdateStatus === 'checking'
             ? '正在检查更新...'
             : checkUpdateStatus === 'latest'
-            ? '已是最新版本 ✓'
+            ? <>已是最新版本 <CheckIcon size={14} /></>
             : checkUpdateStatus === 'has_update'
             ? '发现新版本，点击查看'
             : '检查新版本'}

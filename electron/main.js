@@ -1,19 +1,26 @@
 const { app, BrowserWindow, ipcMain, dialog, shell, Tray, Menu, nativeImage, globalShortcut, Notification, session } = require('electron')
 const path = require('path')
 const fs = require('fs')
-const http = require('http')
-const https = require('https')
 const axios = require('axios')
-const { initDB, getAllWorks, addWork, updateWork, setWorksAudioFiles, deleteWork, getProgress, getWorkProgress, getAllWorksProgress, flushDB, saveProgress, getSubtitle, saveSubtitle, getSettings, saveSettings, appendHistory, getUsageStats, getAllHistory, exportHistoryCSV, exportHistoryJSON, deleteHistoryByWorkId, clearAllHistory, getRecentWorks, getLastPlayedAudio, getAllPlaylists, createPlaylist, renamePlaylist, deletePlaylist, addPlaylistItem, removePlaylistItem, reorderPlaylistItems, clearPlaylist, getTranslateCache, saveTranslateCache, clearTranslateCache, getAllFavorites, isFavorite, addFavorite, removeFavorite, toggleFavorite, getAllFolderGroups, createFolderGroup, renameFolderGroup, setFolderGroupColor, deleteFolderGroup, reorderFolderGroups, setWorkFolderGroup, getWorksByFolderGroup, getAllBookmarks, getBookmarksByWork, getBookmarksByAudio, addBookmark, updateBookmark, deleteBookmark, deleteBookmarksByWork, clearAllBookmarks, getPlayQueue, savePlayQueue, clearPlayQueue, getLastPlayState, saveLastPlayState, getSmartPlaylists, getSmartPlaylistItems, getDataStats, exportData, importData, getAllTags, getTagMetadata, setTagColor, renameTag, mergeTags, deleteTag, addTagToWork, removeTagFromWork, batchAddTags, batchRemoveTags } = require('./db')
-const { searchDLsite, getWorkDetail, extractRJCode, setProxyHelpers } = require('./dlsite')
+const { initDB, getAllWorks, getGrantableAssetPaths, addWork, addWorks, updateWork, setWorksAudioFiles, deleteWork, getProgress, getWorkProgress, getAllWorksProgress, flushDB, saveProgress, getSubtitle, saveSubtitle, getSettings, saveSettings, appendHistory, getUsageStats, getAllHistory, exportHistoryCSV, exportHistoryJSON, deleteHistoryByWorkId, clearAllHistory, getRecentWorks, getLastPlayedAudio, getAllPlaylists, createPlaylist, renamePlaylist, deletePlaylist, addPlaylistItem, removePlaylistItem, reorderPlaylistItems, clearPlaylist, getTranslateCache, saveTranslateCache, clearTranslateCache, getAllFavorites, isFavorite, addFavorite, removeFavorite, toggleFavorite, getAllFolderGroups, createFolderGroup, renameFolderGroup, setFolderGroupColor, deleteFolderGroup, reorderFolderGroups, setWorkFolderGroup, getWorksByFolderGroup, getAllBookmarks, getBookmarksByWork, getBookmarksByAudio, addBookmark, updateBookmark, deleteBookmark, deleteBookmarksByWork, clearAllBookmarks, getPlayQueue, savePlayQueue, clearPlayQueue, getLastPlayState, saveLastPlayState, getSmartPlaylists, getSmartPlaylistItems, getDataStats, exportData, importData, getAllTags, getTagMetadata, setTagColor, renameTag, mergeTags, deleteTag, addTagToWork, removeTagFromWork, batchAddTags, batchRemoveTags } = require('./db')
+const { searchDLsite, getWorkDetail, setProxyHelpers } = require('./dlsite')
 const { setProxyHelper: setTranslateProxyHelper, translateText, translateBatch } = require('./translate')
 const { checkForUpdates, downloadUpdate, cancelDownloadUpdate, showUpdateInFolder } = require('./updater')
 const { syncLibraryAudio, autoScrapeDLsite, stopAutoScrape } = require('./mediaSync')
 const logger = require('./logger')
 
-// 创建 keep-alive agent，复用连接，减少 ECONNRESET
-const httpAgent = new http.Agent({ keepAlive: true, maxSockets: 10 })
-const httpsAgent = new https.Agent({ keepAlive: true, maxSockets: 10 })
+// 单实例锁：多个实例同时缓存并整包写回 db.json 会互相覆盖数据
+if (!app.requestSingleInstanceLock()) {
+  app.exit(0)
+  process.exit(0)
+}
+
+app.on('second-instance', () => {
+  if (!mainWindow || mainWindow.isDestroyed()) return
+  if (mainWindow.isMinimized()) mainWindow.restore()
+  mainWindow.show()
+  mainWindow.focus()
+})
 
 let parseFile = null
 async function getParseFile() {
@@ -25,11 +32,48 @@ async function getParseFile() {
 }
 
 const isDev = process.env.NODE_ENV === 'development'
+const isSmokeTest = process.env.LINGYIN_SMOKE_TEST === '1'
+
+// 允许测试/调试时把用户数据目录指向临时目录，避免污染真实媒体库数据
+if (process.env.LINGYIN_USER_DATA_DIR) {
+  app.setPath('userData', path.resolve(process.env.LINGYIN_USER_DATA_DIR))
+}
 
 // 校验来自渲染进程的文件路径，防止异常/恶意输入读取任意本地文件
 // 要求：非空字符串、不含空字节、必须是绝对路径
 function isValidFilePath(p) {
   return typeof p === 'string' && p.length > 0 && !p.includes('\0') && path.isAbsolute(p)
+}
+
+// 只读文件 IPC 的根目录白名单：媒体库目录、对话框选中的文件所在目录、
+// 以及用户主动拖入的目录。避免渲染进程持有任意绝对路径即可读取整机文件。
+const allowedReadRoots = new Set()
+
+function normalizeFsPath(p) {
+  const resolved = path.resolve(p)
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved
+}
+
+function grantReadRoot(targetPath) {
+  if (!isValidFilePath(targetPath)) return false
+  try {
+    const stat = fs.statSync(targetPath)
+    const dir = stat.isDirectory() ? targetPath : path.dirname(targetPath)
+    allowedReadRoots.add(normalizeFsPath(dir))
+    return true
+  } catch (e) {
+    return false
+  }
+}
+
+function isPathAllowed(p) {
+  if (!isValidFilePath(p)) return false
+  const resolved = normalizeFsPath(p)
+  for (const root of allowedReadRoots) {
+    const prefix = root.endsWith(path.sep) ? root : root + path.sep
+    if (resolved === root || resolved.startsWith(prefix)) return true
+  }
+  return false
 }
 
 // ========== 白屏防护：GPU / 硬件加速相关开关 ==========
@@ -54,9 +98,12 @@ if (shouldDisableHardwareAcceleration) {
   app.commandLine.appendSwitch('disable-software-rasterizer')
 }
 
-// 白屏防护：禁用 sandbox（部分 Windows 环境 sandbox 初始化失败导致崩溃）
-app.commandLine.appendSwitch('no-sandbox')
-app.commandLine.appendSwitch('disable-setuid-sandbox')
+// 渲染进程保留 Chromium 沙箱；preload 只依赖 electron 的 contextBridge/ipcRenderer，
+// 与 sandbox: true 兼容。若极端环境出现白屏，可用 LINGYIN_DISABLE_SANDBOX=1 回退。
+if (process.env.LINGYIN_DISABLE_SANDBOX === '1') {
+  app.commandLine.appendSwitch('no-sandbox')
+  app.commandLine.appendSwitch('disable-setuid-sandbox')
+}
 
 let mainWindow
 let miniWindow = null
@@ -119,7 +166,8 @@ function updateTrayMenu() {
 }
 
 function createTray() {
-  const iconPath = path.join(__dirname, '..', 'build', 'icon-16.png')
+  // 图标随 electron/** 一起进入 asar，保证安装/便携版都能找到
+  const iconPath = path.join(__dirname, 'assets', 'icon-16.png')
   const trayIcon = nativeImage.createFromPath(iconPath)
   
   if (trayIcon.isEmpty()) {
@@ -270,7 +318,7 @@ function createMiniWindow() {
     return
   }
 
-  const iconPath = path.join(__dirname, '..', 'build', 'icon.png')
+  const iconPath = path.join(__dirname, 'assets', 'icon.png')
 
   miniWindow = new BrowserWindow({
     width: 360,
@@ -291,8 +339,8 @@ function createMiniWindow() {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      webSecurity: false,
-      sandbox: false,
+      webSecurity: true,
+      sandbox: true,
       spellcheck: false,
       enableWebSQL: false,
     },
@@ -345,7 +393,7 @@ function broadcastToMain(channel, data) {
 }
 
 function createWindow() {
-  const iconPath = path.join(__dirname, '..', 'build', 'icon.png')
+  const iconPath = path.join(__dirname, 'assets', 'icon.png')
   
   mainWindow = new BrowserWindow({
     width: 1400,
@@ -360,8 +408,8 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      webSecurity: false,
-      sandbox: false,
+      webSecurity: true,
+      sandbox: true,
       spellcheck: false,
       enableWebSQL: false,
     },
@@ -369,12 +417,12 @@ function createWindow() {
 
   // 白屏防护：窗口就绪后再显示，避免白屏闪烁
   mainWindow.once('ready-to-show', () => {
-    mainWindow.show()
+    if (!isSmokeTest) mainWindow.show()
   })
 
   // 白屏防护：超时兜底显示（防止 ready-to-show 因渲染错误永不触发）
   const showTimeout = setTimeout(() => {
-    if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isVisible()) {
+    if (!isSmokeTest && mainWindow && !mainWindow.isDestroyed() && !mainWindow.isVisible()) {
       logger.warn('ready-to-show 超时，强制显示窗口')
       mainWindow.show()
     }
@@ -456,6 +504,12 @@ app.whenReady().then(async () => {
   } catch (e) {
     logger.error('Failed to init database:', e.message)
   }
+  // 已收录的本地媒体库目录、已保存字幕/台本所在目录默认可读
+  try {
+    for (const p of await getGrantableAssetPaths()) grantReadRoot(p)
+  } catch (e) {
+    logger.warn('Failed to grant media library roots:', e.message)
+  }
 
   // 应用代理到 Chromium 网络层（影响 <audio> 在线播放、图片加载等）
   await applySessionProxy()
@@ -465,6 +519,8 @@ app.whenReady().then(async () => {
   createWindow()
   createTray()
   registerGlobalShortcuts()
+
+  if (isSmokeTest) runSmokeCheck()
 
   // 启动 6 秒后静默检查是否有新版本
   setTimeout(async () => {
@@ -494,6 +550,43 @@ app.whenReady().then(async () => {
     }
   })
 })
+
+// 隐藏窗口冒烟检查：验证 preload 桥接、React 首屏渲染、运行时图标与只读白名单
+function runSmokeCheck() {
+  const failTimer = setTimeout(() => {
+    logger.error('[smoke] timeout waiting for renderer')
+    app.exit(1)
+  }, 20000)
+  mainWindow.webContents.once('did-finish-load', () => {
+    setTimeout(async () => {
+      try {
+        const result = await mainWindow.webContents.executeJavaScript(`(async () => {
+          const root = document.getElementById('root')
+          const blocked = await window.electronAPI.stat('C:/Windows/win.ini')
+          return {
+            hasRoot: !!root,
+            rootChildren: root ? root.children.length : 0,
+            bridgeType: typeof window.electronAPI,
+            nodeRequireInRenderer: typeof window.require,
+            readWhitelistBlocksOutsidePath: blocked === null,
+            title: document.title,
+          }
+        })()`)
+        const iconOk = fs.existsSync(path.join(__dirname, 'assets', 'icon-16.png'))
+        logger.info('[smoke] result', JSON.stringify({ ...result, iconOk }))
+        clearTimeout(failTimer)
+        const ok = result.hasRoot && result.rootChildren > 0 &&
+          result.bridgeType === 'object' && result.nodeRequireInRenderer === 'undefined' &&
+          result.readWhitelistBlocksOutsidePath && iconOk
+        app.exit(ok ? 0 : 1)
+      } catch (e) {
+        logger.error('[smoke] failed', e.message)
+        clearTimeout(failTimer)
+        app.exit(1)
+      }
+    }, 2000)
+  })
+}
 
 app.on('window-all-closed', () => {
   logger.info('All windows closed')
@@ -546,11 +639,13 @@ ipcMain.handle('dialog:openDirectory', async () => {
   const result = await dialog.showOpenDialog(mainWindow, {
     properties: ['openDirectory'],
   })
-  return result.canceled ? null : result.filePaths[0]
+  if (result.canceled) return null
+  grantReadRoot(result.filePaths[0])
+  return result.filePaths[0]
 })
 
 ipcMain.handle('fs:readDir', async (_, dirPath) => {
-  if (!isValidFilePath(dirPath)) return []
+  if (!isPathAllowed(dirPath)) return []
   try {
     const files = fs.readdirSync(dirPath, { withFileTypes: true })
     return files.map((f) => ({
@@ -564,7 +659,23 @@ ipcMain.handle('fs:readDir', async (_, dirPath) => {
 })
 
 ipcMain.handle('fs:readFile', async (_, filePath, encoding = 'utf-8') => {
-  if (!isValidFilePath(filePath)) return null
+  // 在线字幕/台本：tracks 的 text 轨道给出的是 API 文本流地址，复用主进程带代理/重试的请求
+  if (typeof filePath === 'string' && /^https?:\/\//i.test(filePath)) {
+    try {
+      const res = await asmrOneGet(filePath, 2)
+      let data = res.data
+      if (typeof data !== 'string') {
+        if (Buffer.isBuffer(data)) data = data.toString(encoding || 'utf-8')
+        else if (data && typeof data === 'object') data = JSON.stringify(data)
+        else data = String(data ?? '')
+      }
+      return data
+    } catch (e) {
+      logger.error('Failed to fetch online text:', filePath, e.message)
+      return null
+    }
+  }
+  if (!isPathAllowed(filePath)) return null
   try {
     return fs.readFileSync(filePath, encoding)
   } catch (e) {
@@ -584,6 +695,7 @@ ipcMain.handle('dialog:openSubtitleFile', async () => {
     })
     if (result.canceled) return []
     return result.filePaths.map((fp) => {
+      grantReadRoot(fp)
       const name = path.basename(fp)
       return { name, path: fp, isDirectory: false, size: 0 }
     })
@@ -594,12 +706,12 @@ ipcMain.handle('dialog:openSubtitleFile', async () => {
 })
 
 ipcMain.handle('fs:fileExists', async (_, filePath) => {
-  if (!isValidFilePath(filePath)) return false
+  if (!isPathAllowed(filePath)) return false
   return fs.existsSync(filePath)
 })
 
 ipcMain.handle('fs:stat', async (_, filePath) => {
-  if (!isValidFilePath(filePath)) return null
+  if (!isPathAllowed(filePath)) return null
   try {
     const stat = fs.statSync(filePath)
     return {
@@ -629,6 +741,16 @@ ipcMain.handle('app:getPath', async (_, name) => {
   return app.getPath(name)
 })
 
+// 拖拽入窗的目录由渲染层显式授权（仅接受真实存在的目录）
+ipcMain.handle('fs:grantReadAccess', async (_, paths) => {
+  const list = Array.isArray(paths) ? paths : [paths]
+  let granted = 0
+  for (const p of list) {
+    if (isValidFilePath(p) && grantReadRoot(p)) granted++
+  }
+  return granted
+})
+
 ipcMain.handle('dlsite:search', async (_, query) => {
   return searchDLsite(query)
 })
@@ -643,6 +765,10 @@ ipcMain.handle('db:getAllWorks', async () => {
 
 ipcMain.handle('db:addWork', async (_, work) => {
   return addWork(work)
+})
+
+ipcMain.handle('db:addWorks', async (_, works) => {
+  return addWorks(works)
 })
 
 ipcMain.handle('db:updateWork', async (_, id, data) => {
@@ -950,6 +1076,7 @@ ipcMain.handle('backup:openFile', async () => {
     properties: ['openFile'],
   })
   if (!filePaths || filePaths.length === 0) return null
+  grantReadRoot(filePaths[0])
   const content = fs.readFileSync(filePaths[0], 'utf-8')
   return { filePath: filePaths[0], content }
 })
@@ -973,6 +1100,7 @@ ipcMain.handle('file:openText', async (_, filterName, extensions) => {
     properties: ['openFile'],
   })
   if (!filePaths || filePaths.length === 0) return null
+  grantReadRoot(filePaths[0])
   const content = fs.readFileSync(filePaths[0], 'utf-8')
   return { filePath: filePaths[0], content }
 })
@@ -1007,6 +1135,8 @@ ipcMain.handle('log:openFolder', async () => {
 
 ipcMain.handle('shell:openExternal', async (_, url) => {
   try {
+    const parsed = new URL(url)
+    if (!['http:', 'https:'].includes(parsed.protocol)) return false
     await shell.openExternal(url)
     return true
   } catch (e) {
@@ -1217,7 +1347,11 @@ async function applySessionProxy() {
     } else {
       proxyRules = `http=${proxy.host}:${proxy.port};https=${proxy.host}:${proxy.port}`
     }
-    await session.defaultSession.setProxy({ proxyRules })
+    await session.defaultSession.setProxy({
+      proxyRules,
+      // 关键：强制让音频 CDN 域名绕过代理走直连，避免被机场/代理节点阻断握手
+      proxyBypassRules: '<local>;*.kiko-play-niptan.one;*.kikoplayninjas.one'
+    })
     // 断开旧连接，强制后续请求使用新代理
     session.defaultSession.closeAllConnections()
     logger.info(`已应用 session 代理: ${proxyRules}`)
@@ -1232,12 +1366,24 @@ async function applySessionProxy() {
 function setupMediaRequestInterceptor() {
   session.defaultSession.webRequest.onBeforeSendHeaders((details, callback) => {
     const url = details.url
-    // 匹配音频文件和 asmr.one 相关媒体请求
-    const isMediaRequest = /\.(mp3|m4a|flac|wav|ogg|aac|opus)(\?|$)/i.test(url) ||
-                          url.includes('/media/stream/') ||
-                          url.includes('afdacdn') ||
-                          url.includes('kiko-play-niptan')
-    if (isMediaRequest) {
+    // 只对 asmr.one 及已知媒体 CDN 注入来源头，避免影响其他站点的媒体请求
+    let host = ''
+    try {
+      const parsed = new URL(url)
+      if (!['http:', 'https:'].includes(parsed.protocol)) {
+        callback({ requestHeaders: details.requestHeaders })
+        return
+      }
+      host = parsed.hostname.toLowerCase()
+    } catch (e) {
+      callback({ requestHeaders: details.requestHeaders })
+      return
+    }
+    const isAsmrHost =
+      host === 'asmr.one' || host.endsWith('.asmr.one') ||
+      host.endsWith('.kiko-play-niptan.one') || host.endsWith('.kikoplayninjas.one') ||
+      host.endsWith('.afdacdn.com') || host.endsWith('.afdacdn.net')
+    if (isAsmrHost) {
       details.requestHeaders['Referer'] = 'https://asmr.one/'
       details.requestHeaders['Origin'] = 'https://asmr.one'
     }
@@ -1412,9 +1558,10 @@ ipcMain.handle('asmrOne:getTags', async () => {
 })
 
 ipcMain.handle('fs:readAudioBuffer', async (_, filePath) => {
-  if (!isValidFilePath(filePath)) return null
+  if (!isPathAllowed(filePath)) return null
   try {
-    const buffer = fs.readFileSync(filePath)
+    // 波形预解码会读取整个音频文件（≤60MB），用异步 IO 避免阻塞主进程事件循环
+    const buffer = await fs.promises.readFile(filePath)
     const arrayBuffer = buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength)
     return arrayBuffer
   } catch (e) {
@@ -1424,7 +1571,7 @@ ipcMain.handle('fs:readAudioBuffer', async (_, filePath) => {
 })
 
 ipcMain.handle('fs:getAudioDuration', async (_, filePath) => {
-  if (!isValidFilePath(filePath)) return 0
+  if (!isPathAllowed(filePath)) return 0
   try {
     const pf = await getParseFile()
     const metadata = await pf(filePath, { duration: true })
@@ -1470,7 +1617,8 @@ ipcMain.handle('asmrOne:downloadFile', async (event, { url, savePath, fileName }
       timeout: 60000,
       signal: signal,
     }
-    if (proxy && proxy.protocol !== 'socks5') {
+    const isDirectMediaHost = url.includes('kiko-play-niptan.one') || url.includes('kikoplayninjas.one')
+    if (proxy && proxy.protocol !== 'socks5' && !isDirectMediaHost) {
       axiosConfig.proxy = {
         host: proxy.host,
         port: proxy.port,
@@ -1580,6 +1728,7 @@ ipcMain.handle('dialog:selectDownloadDir', async () => {
       properties: ['openDirectory', 'createDirectory'],
     })
     if (result.canceled || result.filePaths.length === 0) return null
+    grantReadRoot(result.filePaths[0])
     return result.filePaths[0]
   } catch (e) {
     logger.error('Select download dir failed:', e.message)
@@ -1850,6 +1999,8 @@ async function processDownloadQueue() {
 
 // 添加下载任务
 ipcMain.handle('download:addTask', async (event, { work, files, saveDir }) => {
+  // 下载目录由用户选择后授权读取，供下载完成自动导入时扫描
+  if (saveDir) grantReadRoot(saveDir)
   const taskId = generateTaskId()
   const workFolder = work.rjCode || (work.onlineId ? `RJ${work.onlineId}` : work.title || 'download')
 
@@ -2103,7 +2254,7 @@ ipcMain.handle('updater:check', async (_, options = {}) => {
     currentVersion: app.getVersion(),
     mirrorUrl,
     proxy,
-    ...options,
+    forceRefresh: !!options.forceRefresh,
   })
 })
 
@@ -2113,9 +2264,12 @@ ipcMain.handle('updater:download', async (_, options = {}) => {
   const mirrorUrl = options.mirrorUrl || settings.githubMirror || ''
   return await downloadUpdate(
     {
+      downloadUrl: options.downloadUrl,
+      fileName: options.fileName,
+      saveDir: options.saveDir,
+      expectedSha256: options.expectedSha256,
       mirrorUrl,
       proxy,
-      ...options,
     },
     (progress) => {
       if (mainWindow && !mainWindow.isDestroyed()) {
@@ -2169,4 +2323,3 @@ ipcMain.handle('mediaSync:startAutoScrape', async (_, options = {}) => {
 ipcMain.handle('mediaSync:stopAutoScrape', () => {
   return stopAutoScrape()
 })
-

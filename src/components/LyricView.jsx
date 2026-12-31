@@ -1,19 +1,9 @@
 import { useEffect, useRef, useState, memo, useCallback } from 'react'
 import { findCurrentCue, formatTime } from '../utils/subtitleParser'
 import SubtitleSelector from './SubtitleSelector'
+import { usePlaybackTime } from '../hooks/usePlaybackTime'
 import './LyricView.css'
-
-// 节流函数
-function throttle(fn, delay) {
-  let lastTime = 0
-  return function (...args) {
-    const now = performance.now()
-    if (now - lastTime >= delay) {
-      lastTime = now
-      fn.apply(this, args)
-    }
-  }
-}
+import { throttle } from '../utils/throttle'
 
 const DEFAULT_LOCAL_SETTINGS = {
   timeOffset: 0,
@@ -33,7 +23,7 @@ function loadLocalSettings() {
 
 const LyricView = memo(function LyricView({
   cues,
-  currentTime,
+  currentTime: propCurrentTime,
   onSeek,
   subtitleOptions,
   selectedSubtitleIndex,
@@ -52,6 +42,8 @@ const LyricView = memo(function LyricView({
 }) {
   const containerRef = useRef(null)
   const [localSettings, setLocalSettings] = useState(loadLocalSettings)
+  const storePlaybackTime = usePlaybackTime()
+  const currentTime = propCurrentTime !== undefined ? propCurrentTime : storePlaybackTime
 
   const styleSettings = subtitleStyleSettings || {
     fontSize: subtitleFontSize || 14,
@@ -117,7 +109,7 @@ const LyricView = memo(function LyricView({
           hasTranslation={hasTranslation}
         />
         <div className="empty-subtitle-content">
-          <img src="/subtitle-illustration.png" alt="" className="subtitle-illustration" />
+              <img src={`${import.meta.env.BASE_URL}subtitle-illustration.png`} alt="" className="subtitle-illustration" />
           <p>暂无字幕</p>
           <p className="hint">点击上方选择器添加字幕文件</p>
         </div>

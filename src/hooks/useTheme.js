@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { applyThemeColors, getAccentColorForTheme } from '../utils/themePresets'
 
-export function useTheme({ settings, setSettings, setShowLyric, showToast }) {
+export function useTheme({ settings }) {
   const prevThemeRef = useRef(settings.theme)
   const [systemTheme, setSystemTheme] = useState('light')
 
@@ -71,24 +71,6 @@ export function useTheme({ settings, setSettings, setShowLyric, showToast }) {
       prevThemeRef.current = targetTheme
     }
   }, [settings, isDarkMode, currentAccentColor])
-
-  useEffect(() => {
-    async function loadDbSettings() {
-      try {
-        const dbSettings = await window.electronAPI.dbGetSettings()
-        if (dbSettings && Object.keys(dbSettings).length > 0) {
-          setSettings((prev) => ({ ...dbSettings, ...prev }))
-          if (dbSettings.showLyric !== undefined && setShowLyric) {
-            setShowLyric(dbSettings.showLyric)
-          }
-        }
-      } catch (e) {
-        console.error('Failed to load settings from db:', e)
-        showToast?.('加载设置失败', 'error')
-      }
-    }
-    loadDbSettings()
-  }, [])
 
   return {
     isDarkMode,

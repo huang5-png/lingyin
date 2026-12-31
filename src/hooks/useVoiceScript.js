@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
+import { usePlaybackSelector } from './usePlaybackTime'
 import {
   isScriptFile,
   scoreScriptMatch,
@@ -39,11 +40,9 @@ async function scanScriptFilesRecursively(dirPath, baseDir) {
 export function useVoiceScript({
   work,
   currentAudio,
-  currentTime = 0,
   duration = 0,
   cues = [],
   onToast,
-  onOpenStampModal,
 }) {
   const [scriptFiles, setScriptFiles] = useState([])
   const [selectedScriptPath, setSelectedScriptPath] = useState(null)
@@ -153,21 +152,22 @@ export function useVoiceScript({
     return parseScriptContent(rawText)
   }, [rawText])
 
-  // 5. 实时计算当前激活的高亮行
-  const activeLineIndex = useMemo(() => {
+  // 5. 实时计算当前激活的高亮行：只订阅“高亮行索引”这个派生值，
+  //    每个 tick 只做一次纯计算，索引变化时才让订阅方（提词器/台本面板）重渲染。
+  const activeLineIndex = usePlaybackSelector((time) => {
     if (!scriptLines || scriptLines.length === 0) return -1
     // 优先时间戳与字幕比对
-    const matched = findActiveScriptLine(currentTime, scriptLines, cues)
+    const matched = findActiveScriptLine(time, scriptLines, cues)
     if (matched !== -1) return matched
 
     // 若无匹配且开启了自动巡航，使用非线性进度推算
     if (autoCruise && duration > 0) {
-      const cruise = calculateCruiseProgress(currentTime, duration, scriptLines.length)
+      const cruise = calculateCruiseProgress(time, duration, scriptLines.length)
       return cruise.targetIndex
     }
 
     return -1
-  }, [currentTime, duration, scriptLines, cues, autoCruise])
+  })
 
   // 用户滚动接管机制
   const handleUserScroll = useCallback(() => {
@@ -208,14 +208,6 @@ export function useVoiceScript({
     }
   }, [onToast])
 
-  // 将指定台词存入感官心动印记
-  const handleQuoteToStamp = useCallback((lineText) => {
-    if (!lineText) return
-    if (onOpenStampModal) {
-      onOpenStampModal({ initialNote: lineText })
-    }
-  }, [onOpenStampModal])
-
   // 复制台词到剪贴板
   const handleCopyLine = useCallback((text) => {
     if (!text) return
@@ -244,7 +236,6 @@ export function useVoiceScript({
     handleUserScroll,
     handleResumeSync,
     handleImportScriptFile,
-    handleQuoteToStamp,
     handleCopyLine,
   }
 }

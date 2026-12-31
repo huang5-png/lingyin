@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, memo } from 'react'
+import { ChevronUpIcon, ChevronDownIcon, CheckIcon, SwapIcon, ScaleIcon } from './Icons'
 import './TrackVariantCapsule.css'
 
 export const TrackVariantCapsule = memo(function TrackVariantCapsule({
@@ -37,7 +38,7 @@ export const TrackVariantCapsule = memo(function TrackVariantCapsule({
       >
         <span className="variant-capsule-icon">{currentVariant.icon}</span>
         <span className="variant-capsule-label">{currentVariant.shortTag || currentVariant.label}</span>
-        <span className="variant-capsule-arrow">{dropdownOpen ? '▴' : '▾'}</span>
+        <span className="variant-capsule-arrow">{dropdownOpen ? <ChevronUpIcon size={11} /> : <ChevronDownIcon size={11} />}</span>
       </button>
 
       {dropdownOpen && (
@@ -55,7 +56,7 @@ export const TrackVariantCapsule = memo(function TrackVariantCapsule({
                 <span className="variant-item-name">{currentVariant.label}</span>
                 <span className="variant-item-badge">当前播放</span>
               </div>
-              <span className="variant-item-check">✓</span>
+              <span className="variant-item-check"><CheckIcon size={14} /></span>
             </div>
 
             {/* 其他备选变体 */}
@@ -74,7 +75,7 @@ export const TrackVariantCapsule = memo(function TrackVariantCapsule({
                   <span className="variant-item-name">{variant.label}</span>
                   <span className="variant-item-sub">{variant.rawName}</span>
                 </div>
-                <span className="variant-item-action">切换 ⇄</span>
+                <span className="variant-item-action">切换 <SwapIcon size={12} /></span>
               </button>
             ))}
           </div>
@@ -89,7 +90,7 @@ export const TrackVariantCapsule = memo(function TrackVariantCapsule({
                   onOpenCompare(siblingVariants[0])
                 }}
               >
-                ⚖️ 对比多版本声学属性
+                <ScaleIcon size={13} /> 对比多版本声学属性
               </button>
             </div>
           )}

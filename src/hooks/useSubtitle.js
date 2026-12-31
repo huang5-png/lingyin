@@ -48,11 +48,14 @@ export function useSubtitle({
   }, [allSubtitleFiles])
 
   // 加载保存的字幕选择
-  const loadSavedSubtitle = useCallback(async (subtitleOptions) => {
-    if (!selectedWork || !currentAudio) return { savedIndex: -1, updatedOptions: subtitleOptions }
+  const loadSavedSubtitle = useCallback(async (subtitleOptions, ctx = {}) => {
+    // 切歌时 state 尚未刷新，优先使用调用方显式传入的 workId/audioPath
+    const workId = ctx.workId ?? selectedWork?.id
+    const audioPath = ctx.audioPath ?? currentAudio?.path
+    if (!workId || !audioPath) return { savedIndex: -1, updatedOptions: subtitleOptions }
 
     try {
-      const savedSubtitle = await window.electronAPI.dbGetSubtitle(selectedWork.id, currentAudio.path)
+      const savedSubtitle = await window.electronAPI.dbGetSubtitle(workId, audioPath)
       if (savedSubtitle && savedSubtitle.filePath) {
         const existingIndex = subtitleOptions.findIndex((s) => s.file.path === savedSubtitle.filePath)
         if (existingIndex >= 0) {
@@ -229,8 +232,11 @@ export function useSubtitle({
   }, [subtitleOptions, currentAudio, selectedWork])
 
   // 处理自动翻译 - 需要 setCurrentCues 回调
-  const handleAutoTranslate = useCallback(async (cues, sub, setCurrentCues) => {
-    if (!settings?.autoTranslateSubtitle || !selectedWork || !currentAudio) return cues
+  const handleAutoTranslate = useCallback(async (cues, sub, setCurrentCues, ctx = {}) => {
+    const workId = ctx.workId ?? selectedWork?.id
+    const audioPath = ctx.audioPath ?? currentAudio?.path
+    const isStale = typeof ctx.isStale === 'function' ? ctx.isStale : () => false
+    if (!settings?.autoTranslateSubtitle || !workId || !audioPath) return cues
     if (sub?.language === 'zh' || sub?.language === 'dual') return cues
 
     const texts = cues.map(cue => cue.text).filter(t => t && t.trim())
@@ -238,7 +244,8 @@ export function useSubtitle({
 
     try {
       // 先从数据库读取缓存
-      const cachedCues = await window.electronAPI.translateGetCache(selectedWork.id, currentAudio.path)
+      const cachedCues = await window.electronAPI.translateGetCache(workId, audioPath)
+      if (isStale()) return cues
       if (cachedCues && cachedCues.length > 0) {
         const cacheMap = new Map(cachedCues.map(c => [c.time, c.translated]))
         const updatedCues = cues.map(cue => ({
@@ -262,6 +269,8 @@ export function useSubtitle({
         ;(async () => {
           try {
             const results = await window.electronAPI.translateBatch(texts, 'zh-CN')
+            // 切歌后旧曲的翻译结果只保留到缓存，不再写回当前字幕
+            if (isStale()) return
             const resultMap = new Map()
             texts.forEach((text, i) => {
               if (results[i] && results[i] !== text) {
@@ -287,7 +296,7 @@ export function useSubtitle({
                 text: cue.text,
                 translated: cue.translated
               }))
-              await window.electronAPI.translateSaveCache(selectedWork.id, currentAudio.path, cacheData)
+              await window.electronAPI.translateSaveCache(workId, audioPath, cacheData)
             } catch (e) {
               console.error('Failed to save translate cache:', e)
             }

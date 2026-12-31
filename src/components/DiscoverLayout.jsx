@@ -1,7 +1,6 @@
 import { memo } from 'react'
 import DiscoverView from './DiscoverView'
 import WorkDetail from './WorkDetail'
-import RightTabBar from './RightTabBar'
 
 const DiscoverLayout = memo(function DiscoverLayout({
   selectedWork,
@@ -41,7 +40,6 @@ const DiscoverLayout = memo(function DiscoverLayout({
   rightTab,
   onTabChange,
   cues,
-  currentTime,
   onSeek,
   subtitleOptions,
   selectedSubtitleIndex,
@@ -67,6 +65,13 @@ const DiscoverLayout = memo(function DiscoverLayout({
   onSeekToChapter,
   onAddCustomChapter,
   onDeleteCustomChapter,
+  // 声态异构变体相关
+  variantAnalysis = null,
+  collapseVariants = true,
+  onToggleCollapseVariants = null,
+  onHotSwapVariant = null,
+  // 声优星盘
+  onOpenSeiyuuProfile = null,
   // 双耳声场相关
   audioElement = null,
 }) {
@@ -127,44 +132,12 @@ const DiscoverLayout = memo(function DiscoverLayout({
                 onPlayNext={onPlayNext}
                 isFavorite={isFavorite}
                 onToggleFavorite={onToggleFavorite}
-              />
-            </div>
-            <div className="content-splitter" onMouseDown={onSplitterMouseDown} />
-            <div className="right-tab-wrapper discover-right-tab" style={{ width: rightPanelWidth }}>
-              <RightTabBar
-                activeTab={rightTab}
-                onTabChange={onTabChange}
-                work={selectedWork}
-                cues={cues}
-                currentTime={currentTime}
-                onSeek={onSeek}
-                subtitleOptions={subtitleOptions}
-                selectedSubtitleIndex={selectedSubtitleIndex}
-                onSelectSubtitle={onSelectSubtitle}
-                onAddSubtitleFile={onAddSubtitleFile}
-                onToggleTranslate={onToggleTranslate}
-                isTranslating={isAnyTranslating}
-                hasTranslation={hasTranslation}
-                subtitleFontSize={subtitleFontSize}
-                subtitleStyleSettings={subtitleStyleSettings}
-                bookmarks={bookmarks}
-                onAddBookmark={onAddBookmark}
-                onUpdateBookmark={onUpdateBookmark}
-                onDeleteBookmark={onDeleteBookmark}
-                currentAudio={currentAudio}
                 allWorks={allWorks}
-                onSelectWork={onSelectWork}
-                onToast={onToast}
-                galleryImages={galleryImages}
-                loadingGallery={loadingGallery}
-                onOpenLightbox={onOpenLightbox}
-                chapters={chapters}
-                activeChapter={activeChapter}
-                duration={duration}
-                onSeekToChapter={onSeekToChapter}
-                onAddCustomChapter={onAddCustomChapter}
-                onDeleteCustomChapter={onDeleteCustomChapter}
-                audioElement={audioElement}
+                onOpenSeiyuuProfile={onOpenSeiyuuProfile}
+                variantAnalysis={variantAnalysis}
+                collapseVariants={collapseVariants}
+                onToggleCollapseVariants={onToggleCollapseVariants}
+                onHotSwapVariant={onHotSwapVariant}
               />
             </div>
           </div>

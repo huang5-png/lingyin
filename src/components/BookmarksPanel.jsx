@@ -1,5 +1,6 @@
 import { useState, useMemo, useCallback, memo } from 'react'
 import StateView from './StateView'
+import { getPlaybackTime, usePlaybackSelector } from '../hooks/usePlaybackTime'
 import './BookmarksPanel.css'
 
 function formatTime(seconds) {
@@ -15,7 +16,7 @@ function formatTime(seconds) {
 
 const BookmarksPanel = memo(function BookmarksPanel({
   bookmarks,
-  currentTime,
+  currentTime: propCurrentTime,
   onSeek,
   onAddBookmark,
   onUpdateBookmark,
@@ -25,6 +26,8 @@ const BookmarksPanel = memo(function BookmarksPanel({
 }) {
   const [editingId, setEditingId] = useState(null)
   const [editName, setEditName] = useState('')
+  const storeSecond = usePlaybackSelector((time) => Math.floor(time))
+  const currentTime = propCurrentTime !== undefined ? propCurrentTime : storeSecond
 
   const audioBookmarks = useMemo(() => {
     if (!work || !currentAudio) return []
@@ -42,13 +45,14 @@ const BookmarksPanel = memo(function BookmarksPanel({
 
   const handleAdd = useCallback(() => {
     if (!work || !currentAudio || !onAddBookmark) return
+    const exactTime = propCurrentTime !== undefined ? propCurrentTime : getPlaybackTime()
     onAddBookmark({
       workId: work.id,
       audioPath: currentAudio.path,
       audioName: currentAudio.name || '',
-      time: currentTime || 0,
+      time: exactTime || 0,
     })
-  }, [work, currentAudio, currentTime, onAddBookmark])
+  }, [work, currentAudio, propCurrentTime, onAddBookmark])
 
   const handleStartEdit = useCallback((bm) => {
     setEditingId(bm.id)

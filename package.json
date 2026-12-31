@@ -1,8 +1,11 @@
 {
   "name": "lingyin",
-  "version": "1.56.0",
+  "version": "1.61.3",
   "description": "聆音 - 沉浸式 ASMR 音声播放器",
   "main": "electron/main.js",
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "scripts": {
     "dev:vite": "vite",
     "dev:electron": "wait-on http://localhost:5173 && cross-env NODE_ENV=development electron .",
@@ -12,6 +15,9 @@
     "build": "npm run build:vite && npm run build:electron",
     "test": "vitest run",
     "test:watch": "vitest",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "smoke": "node scripts/smoke-electron.cjs",
     "preview": "vite preview"
   },
   "keywords": [
@@ -28,11 +34,16 @@
     "wavesurfer.js": "^7.8.11"
   },
   "devDependencies": {
+    "@eslint/js": "^9.39.5",
     "@vitejs/plugin-react": "^4.3.4",
     "concurrently": "^9.1.2",
     "cross-env": "^7.0.3",
     "electron": "^33.2.0",
     "electron-builder": "^25.1.8",
+    "eslint": "^9.39.4",
+    "eslint-plugin-react": "^7.37.5",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.15.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "sharp": "^0.35.2",
@@ -50,6 +61,7 @@
     },
     "files": [
       "electron/**/*",
+      "!electron/__tests__/**",
       "dist/**/*",
       "package.json"
     ],

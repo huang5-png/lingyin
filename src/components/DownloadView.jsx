@@ -1,21 +1,8 @@
 import { useState, useEffect, useCallback, memo } from 'react'
+import { CheckIcon } from './Icons'
 import './DownloadView.css'
 import StateView from './StateView'
-
-function formatSize(bytes) {
-  if (!bytes) return '--'
-  if (bytes < 1024) return bytes + ' B'
-  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB'
-  if (bytes < 1024 * 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + ' MB'
-  return (bytes / (1024 * 1024 * 1024)).toFixed(2) + ' GB'
-}
-
-function formatSpeed(bps) {
-  if (!bps) return '--'
-  if (bps < 1024) return bps + ' B/s'
-  if (bps < 1024 * 1024) return (bps / 1024).toFixed(1) + ' KB/s'
-  return (bps / (1024 * 1024)).toFixed(1) + ' MB/s'
-}
+import { formatDownloadSize as formatSize, formatSpeed } from '../utils/format'
 
 function getStatusText(status) {
   const map = {
@@ -268,7 +255,7 @@ const DownloadView = memo(function DownloadView({ onToast, onOpenSettings }) {
                           </>
                         )}
                         {file.status === 'done' && (
-                          <span className="file-done">✓</span>
+                          <span className="file-done"><CheckIcon size={14} /></span>
                         )}
                       </div>
                     ))}

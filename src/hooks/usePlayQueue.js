@@ -11,6 +11,7 @@ export function usePlayQueue({
   showToast,
   playerRef,
   handleSelectAudioRef,
+  handleRestoreOnlineWorkRef,
   setCurrentView,
   setSelectedWork,
   updateSettings,
@@ -70,14 +71,22 @@ export function usePlayQueue({
     )
 
     if (isSameWork) {
+      if (targetWork?.isOnline && (!Array.isArray(audioFiles) || audioFiles.length === 0)) {
+        handleRestoreOnlineWorkRef?.current?.(targetWork)
+      }
       handleSelectAudioRef?.current?.(item.audio)
       return
     }
 
-    setCurrentView?.(item.source === 'discover' ? 'discover' : 'library')
-    setSelectedWork?.(targetWork)
+    const isOnlineTarget = item.source === 'discover' || !!targetWork?.isOnline
+    setCurrentView?.(isOnlineTarget ? 'discover' : 'library')
+    if (isOnlineTarget && typeof handleRestoreOnlineWorkRef?.current === 'function') {
+      handleRestoreOnlineWorkRef.current(targetWork)
+    } else {
+      setSelectedWork?.(targetWork)
+    }
     pendingQueuePlayRef.current = { item, startedAt: Date.now() }
-  }, [selectedWork, handleSelectAudioRef, setCurrentView, setSelectedWork])
+  }, [selectedWork, audioFiles, handleSelectAudioRef, handleRestoreOnlineWorkRef, setCurrentView, setSelectedWork])
 
   useEffect(() => {
     if (!pendingQueuePlayRef.current) return
@@ -149,6 +158,7 @@ export function usePlayQueue({
         cover: w.cover || '',
         folderPath: w.folderPath || '',
         isOnline: !!w.isOnline,
+        ...(w.onlineId !== undefined && w.onlineId !== null ? { onlineId: w.onlineId } : {}),
       },
       source: w.isOnline ? 'discover' : 'library',
       audioName: audio.name || '',

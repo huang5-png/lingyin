@@ -147,44 +147,12 @@ export const THEME_PRESETS = [
   },
 ];
 
-export const THEME_MODE_OPTIONS = [
-  { id: 'light', name: '浅色', icon: 'sun' },
-  { id: 'dark', name: '深色', icon: 'moon' },
-  { id: 'auto', name: '跟随系统', icon: 'auto' },
-];
-
 export function applyThemeColors(accentColor, isDark) {
   const root = document.documentElement;
   const colors = generateThemeColors(accentColor, isDark);
   Object.entries(colors).forEach(([key, value]) => {
     root.style.setProperty(key, value);
   });
-}
-
-export function resetThemeColors() {
-  const root = document.documentElement;
-  const vars = [
-    '--accent-primary',
-    '--accent-secondary',
-    '--accent-gradient',
-    '--accent-gradient-soft',
-    '--accent-glow',
-    '--bg-hover',
-    '--bg-active',
-    '--info-color',
-    '--shadow-glow',
-    '--shadow-glow-strong',
-    '--accent-100',
-    '--accent-200',
-    '--accent-300',
-    '--accent-400',
-    '--accent-500',
-    '--accent-600',
-    '--accent-700',
-    '--accent-800',
-    '--accent-900',
-  ];
-  vars.forEach((v) => root.style.removeProperty(v));
 }
 
 export function getPresetById(id) {

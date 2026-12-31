@@ -1,4 +1,6 @@
 import { useState, useEffect, useMemo, useCallback, memo } from 'react'
+import { formatDownloadSize as formatSize, formatSpeed } from '../utils/format'
+import { CloseIcon, CheckIcon, MinusIcon } from './Icons'
 import './DownloadModal.css'
 
 // 从 tracks 树形结构里提取所有音频文件，按顶层文件夹分组
@@ -47,21 +49,6 @@ function groupByFullPath(files) {
   // 按路径排序，让同类格式聚在一起
   const sorted = [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0]))
   return sorted.map(([name, files]) => ({ name, files }))
-}
-
-function formatSize(bytes) {
-  if (!bytes) return '--'
-  if (bytes < 1024) return bytes + ' B'
-  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB'
-  if (bytes < 1024 * 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + ' MB'
-  return (bytes / (1024 * 1024 * 1024)).toFixed(2) + ' GB'
-}
-
-function formatSpeed(bps) {
-  if (!bps) return '--'
-  if (bps < 1024) return bps + ' B/s'
-  if (bps < 1024 * 1024) return (bps / 1024).toFixed(1) + ' KB/s'
-  return (bps / (1024 * 1024)).toFixed(1) + ' MB/s'
 }
 
 const DownloadModal = memo(function DownloadModal({ work, onClose, onNavigateToDownload }) {
@@ -192,7 +179,7 @@ const DownloadModal = memo(function DownloadModal({ work, onClose, onNavigateToD
               <p className="download-modal-subtitle">{work?.title}</p>
             </div>
           </div>
-          <button className="download-close-btn" onClick={onClose}>✕</button>
+          <button className="download-close-btn" onClick={onClose} aria-label="关闭"><CloseIcon size={16} /></button>
         </div>
 
         <div className="download-modal-body">
@@ -205,7 +192,7 @@ const DownloadModal = memo(function DownloadModal({ work, onClose, onNavigateToD
             <div className="download-error">{error}</div>
           ) : added ? (
             <div className="download-added-success">
-              <div className="added-icon">✓</div>
+              <div className="added-icon"><CheckIcon size={24} /></div>
               <h4>已添加到下载队列</h4>
               <p>已将 {selected.size} 个文件添加到下载队列</p>
               <p className="hint">关闭弹窗后将继续后台下载，可在下载管理页面查看进度</p>
@@ -240,7 +227,7 @@ const DownloadModal = memo(function DownloadModal({ work, onClose, onNavigateToD
                         onClick={() => toggleGroup(group.name)}
                       >
                         <span className={`dl-checkbox ${allSelected ? 'checked' : someSelected ? 'partial' : ''}`}>
-                          {allSelected ? '✓' : someSelected ? '–' : ''}
+                          {allSelected ? <CheckIcon size={12} /> : someSelected ? <MinusIcon size={12} /> : ''}
                         </span>
                         <span className="dl-group-name">{group.name}</span>
                         <span className="dl-group-meta">{group.files.length} 首 · {formatSize(groupSize)}</span>
@@ -255,7 +242,7 @@ const DownloadModal = memo(function DownloadModal({ work, onClose, onNavigateToD
                               onClick={() => toggleFile(f.url)}
                             >
                               <span className={`dl-checkbox small ${isSel ? 'checked' : ''}`}>
-                                {isSel ? '✓' : ''}
+                                {isSel ? <CheckIcon size={11} /> : ''}
                               </span>
                               <span className="dl-file-name" title={f.title}>{f.title}</span>
                               <span className="dl-file-size">{formatSize(f.size)}</span>

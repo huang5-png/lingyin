@@ -1,5 +1,6 @@
 import { memo } from 'react'
 import './DiscoverView.css'
+import { formatDateYMD } from '../utils/format'
 
 const WorkCard = memo(function WorkCard({
   work,
@@ -22,22 +23,7 @@ const WorkCard = memo(function WorkCard({
   const isSelected = selectedIds?.has(work.id)
   const progress = workProgressMap?.[work.id]
 
-  const formatDate = (dateInput) => {
-    if (!dateInput) return ''
-    let date
-    if (typeof dateInput === 'number') {
-      date = new Date(dateInput)
-    } else {
-      date = new Date(dateInput)
-    }
-    if (isNaN(date.getTime())) return ''
-    const y = date.getFullYear()
-    const m = String(date.getMonth() + 1).padStart(2, '0')
-    const d = String(date.getDate()).padStart(2, '0')
-    return `${y}-${m}-${d}`
-  }
-
-  const displayDate = formatDate(work.release || work.createdAt || work.create_date)
+  const displayDate = formatDateYMD(work.release || work.createdAt || work.create_date)
 
   return (
     <div

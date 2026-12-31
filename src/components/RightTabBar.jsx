@@ -3,11 +3,10 @@ import LyricView from './LyricView'
 import BookmarksPanel from './BookmarksPanel'
 import WorkGallery from './WorkGallery'
 import ChapterList from './ChapterList'
-import SoundstageCompass from './SoundstageCompass'
-import VoiceChroniclePanel from './VoiceChroniclePanel'
 import VoiceScriptPanel from './VoiceScriptPanel'
 import { detectFranchiseSeries } from '../utils/seriesMatcher'
 import StateView from './StateView'
+import { BookIcon, SparklesIcon, TagIcon, MicIcon, UsersIcon } from './Icons'
 import './RightTabBar.css'
 
 function calcSimilarity(workA, workB) {
@@ -109,7 +108,7 @@ const RelatedPanel = memo(function RelatedPanel({ work, allWorks, onSelectWork, 
       {franchise && (
         <div className="related-section franchise-section">
           <h4 className="related-section-title">
-            <span className="related-section-icon">📚</span>
+            <span className="related-section-icon"><BookIcon size={14} /></span>
             同系列脉络 · {franchise.franchiseName}
             <span className="related-section-count">{franchise.totalParts} 部</span>
           </h4>
@@ -132,7 +131,7 @@ const RelatedPanel = memo(function RelatedPanel({ work, allWorks, onSelectWork, 
 
       <div className="related-section">
         <h4 className="related-section-title">
-          <span className="related-section-icon">✨</span>
+          <span className="related-section-icon"><SparklesIcon size={14} /></span>
           相似推荐
           <span className="related-section-count">{relatedWorks.length} 个</span>
         </h4>
@@ -177,7 +176,7 @@ const RelatedPanel = memo(function RelatedPanel({ work, allWorks, onSelectWork, 
       {topByTags.length > 0 && (
         <div className="related-section">
           <h4 className="related-section-title">
-            <span className="related-section-icon">🏷️</span>
+            <span className="related-section-icon"><TagIcon size={14} /></span>
             同标签作品
           </h4>
           <div className="related-mini-list">
@@ -198,7 +197,7 @@ const RelatedPanel = memo(function RelatedPanel({ work, allWorks, onSelectWork, 
       {topByCV.length > 0 && (
         <div className="related-section">
           <h4 className="related-section-title">
-            <span className="related-section-icon">🎙️</span>
+            <span className="related-section-icon"><MicIcon size={14} /></span>
             同 CV 作品
           </h4>
           <div className="related-mini-list">
@@ -219,7 +218,7 @@ const RelatedPanel = memo(function RelatedPanel({ work, allWorks, onSelectWork, 
       {topByCircle.length > 0 && (
         <div className="related-section">
           <h4 className="related-section-title">
-            <span className="related-section-icon">🎪</span>
+            <span className="related-section-icon"><UsersIcon size={14} /></span>
             同社团作品
           </h4>
           <div className="related-mini-list">
@@ -477,7 +476,6 @@ const RightTabBar = memo(function RightTabBar({
   onTabChange,
   work,
   cues,
-  currentTime,
   onSeek,
   subtitleOptions,
   selectedSubtitleIndex,
@@ -508,16 +506,6 @@ const RightTabBar = memo(function RightTabBar({
   onSeekToChapter,
   onAddCustomChapter,
   onDeleteCustomChapter,
-  // 双耳声场相关
-  audioElement = null,
-  // 音声手账与感官印记
-  chronicleData = {},
-  stamps = [],
-  onUpdateChronicle,
-  onOpenStampModal,
-  onOpenPosterModal,
-  onSeekToStamp,
-  onDeleteStamp,
   // 台本剧场相关
   scriptFiles = [],
   selectedScriptPath,
@@ -536,7 +524,6 @@ const RightTabBar = memo(function RightTabBar({
   onUserScrollScript,
   onResumeScriptSync,
   onImportScript,
-  onQuoteToStamp,
   onCopyScriptLine,
 }) {
   const tabs = [
@@ -544,9 +531,7 @@ const RightTabBar = memo(function RightTabBar({
     { id: 'subtitles', label: 'Subtitles' },
     { id: 'script', label: `Script${scriptFiles && scriptFiles.length > 0 ? ` (${scriptFiles.length})` : ''}` },
     { id: 'chapters', label: `Chapters${chapters && chapters.length > 0 ? ` (${chapters.length})` : ''}` },
-    { id: 'compass', label: 'Compass' },
     { id: 'gallery', label: `Gallery${galleryImages && galleryImages.length > 0 ? ` (${galleryImages.length})` : ''}` },
-    { id: 'chronicle', label: `Chronicle${stamps && stamps.length > 0 ? ` (${stamps.length})` : ''}` },
     { id: 'bookmarks', label: 'Bookmarks' },
     { id: 'related', label: 'Related' },
     { id: 'playlists', label: 'Playlists' },
@@ -624,7 +609,6 @@ const RightTabBar = memo(function RightTabBar({
             {work && (
               <LyricView
                 cues={cues}
-                currentTime={currentTime}
                 onSeek={onSeek}
                 subtitleOptions={subtitleOptions}
                 selectedSubtitleIndex={selectedSubtitleIndex}
@@ -665,7 +649,6 @@ const RightTabBar = memo(function RightTabBar({
               onUserScroll={onUserScrollScript}
               onResumeSync={onResumeScriptSync}
               onImportScript={onImportScript}
-              onQuoteToStamp={onQuoteToStamp}
               onCopyLine={onCopyScriptLine}
             />
           </div>
@@ -675,17 +658,11 @@ const RightTabBar = memo(function RightTabBar({
             <ChapterList
               chapters={chapters}
               activeChapter={activeChapter}
-              currentTime={currentTime}
               duration={duration}
               onSeekToChapter={onSeekToChapter}
               onAddCustomChapter={onAddCustomChapter}
               onDeleteCustomChapter={onDeleteCustomChapter}
             />
-          </div>
-        )}
-        {activeTab === 'compass' && (
-          <div className="compass-tab-panel" style={{ padding: '8px' }}>
-            <SoundstageCompass audioElement={audioElement} />
           </div>
         )}
         {activeTab === 'gallery' && (
@@ -697,28 +674,10 @@ const RightTabBar = memo(function RightTabBar({
             />
           </div>
         )}
-        {activeTab === 'chronicle' && (
-          <div className="chronicle-tab-panel" style={{ height: '100%', overflow: 'hidden' }}>
-            <VoiceChroniclePanel
-              work={work}
-              currentAudio={currentAudio}
-              currentTime={currentTime}
-              chronicleData={chronicleData}
-              stamps={stamps}
-              onUpdateChronicle={onUpdateChronicle}
-              onOpenStampModal={onOpenStampModal}
-              onOpenPosterModal={onOpenPosterModal}
-              onSeekToStamp={onSeekToStamp}
-              onDeleteStamp={onDeleteStamp}
-              onToast={onToast}
-            />
-          </div>
-        )}
         {activeTab === 'bookmarks' && (
           <div className="bookmarks-tab-panel">
             <BookmarksPanel
               bookmarks={bookmarks || []}
-              currentTime={currentTime}
               onSeek={onSeek}
               onAddBookmark={onAddBookmark}
               onUpdateBookmark={onUpdateBookmark}

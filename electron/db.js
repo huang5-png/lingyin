@@ -68,8 +68,9 @@ function flushDB() {
   }
 }
 
-async function initDB() {
-  dbPath = path.join(app.getPath('userData'), 'db.json')
+async function initDB(userDataDir = null) {
+  // 允许测试或嵌入场景显式指定数据目录；正常运行时使用 Electron userData
+  dbPath = path.join(userDataDir || app.getPath('userData'), 'db.json')
 
   const defaultData = {
     works: [],
@@ -113,7 +114,53 @@ async function initDB() {
     }
   }
 
+  // 启动自愈：清洗修复因历史切作品浏览导致的进度跨作品错位
+  autoFixProgressMismatches()
+
   return dbData
+}
+
+// 自动检测并清洗历史错位进度记录（如听作品 A 时点进作品 B 导致的错位 key）
+function autoFixProgressMismatches() {
+  if (!dbData || !dbData.progress) return
+  const progressMap = dbData.progress
+  const works = dbData.works || []
+  let fixedCount = 0
+
+  for (const [key, data] of Object.entries(progressMap)) {
+    const separatorIndex = key.indexOf('::')
+    if (separatorIndex === -1) continue
+    const workId = key.slice(0, separatorIndex)
+    const audioPath = key.slice(separatorIndex + 2)
+
+    if (audioPath && !audioPath.startsWith('http') && typeof workId === 'string') {
+      const lowerAudio = audioPath.toLowerCase()
+      const lowerWorkId = workId.toLowerCase()
+
+      // 如果当前绑定的 workId 不是该音频路径的前缀，说明发生了错位跨作品串台
+      if (!lowerAudio.startsWith(lowerWorkId)) {
+        const realWork = works.find((w) =>
+          (w.id && lowerAudio.startsWith(w.id.toLowerCase())) ||
+          (w.folderPath && lowerAudio.startsWith(w.folderPath.toLowerCase())) ||
+          (w.rjCode && lowerAudio.includes(w.rjCode.toLowerCase()))
+        )
+
+        if (realWork && realWork.id !== workId) {
+          const newKey = `${realWork.id}::${audioPath}`
+          if (!progressMap[newKey] || (data.lastPlayed || 0) > (progressMap[newKey].lastPlayed || 0)) {
+            progressMap[newKey] = data
+          }
+          delete progressMap[key]
+          fixedCount++
+        }
+      }
+    }
+  }
+
+  if (fixedCount > 0) {
+    console.info(`[DB] 自动纠偏并清洗了 ${fixedCount} 条错位收听进度记录`)
+    saveDB()
+  }
 }
 
 function getDB() {
@@ -122,6 +169,18 @@ function getDB() {
 
 async function getAllWorks() {
   return dbData.works || []
+}
+
+// 主进程启动时用于授权只读根目录：媒体库目录 + 已保存字幕/台本引用到的文件
+async function getGrantableAssetPaths() {
+  const paths = []
+  for (const work of dbData.works || []) {
+    if (work && work.folderPath && !work.isOnline) paths.push(work.folderPath)
+  }
+  for (const sub of Object.values(dbData.subtitles || {})) {
+    if (sub && typeof sub.filePath === 'string' && sub.filePath) paths.push(sub.filePath)
+  }
+  return paths
 }
 
 async function addWork(work) {
@@ -134,6 +193,29 @@ async function addWork(work) {
   dbData.works.push(work)
   saveDB()
   return work
+}
+
+// 批量添加作品：只在最后落盘一次，避免媒体库批量导入时 N 次全量 JSON 写
+async function addWorks(works) {
+  if (!Array.isArray(works) || works.length === 0) return []
+  const now = Date.now()
+  const existingIds = new Set((dbData.works || []).map((w) => w.id))
+  const result = []
+  let changed = false
+  for (const work of works) {
+    if (!work || !work.id) continue
+    if (existingIds.has(work.id)) {
+      continue
+    }
+    work.createdAt = work.createdAt || now
+    work.updatedAt = now
+    dbData.works.push(work)
+    existingIds.add(work.id)
+    result.push(work)
+    changed = true
+  }
+  if (changed) saveDB()
+  return result
 }
 
 async function updateWork(id, data) {
@@ -186,24 +268,62 @@ async function getProgress(workId, audioFile) {
   return dbData.progress[key] || { currentTime: 0, duration: 0, lastPlayed: 0 }
 }
 
-// 获取指定作品的总播放进度
-async function getWorkProgress(workId) {
-  const progressMap = dbData.progress || {}
+// 通用作品收听进度精准计算函数
+// 逻辑：以作品的全部音频文件（work.audioFiles 或 work.audioCount）为基准
+// 未播放过的音频完成度计为 0，防止单一音频听完导致整部作品被误认为已听完（比如 2 首音频听完 1 首应为 50% 而非 100%）
+function calculateWorkProgress(work, progressMap) {
+  if (!work) {
+    return { totalPlayed: 0, totalDuration: 0, percentage: 0, lastPlayed: 0 }
+  }
+
+  const workId = work.id
+  const audioFiles = Array.isArray(work.audioFiles) ? work.audioFiles : []
+  const totalFilesCount = audioFiles.length > 0 ? audioFiles.length : (work.audioCount || 0)
+
   let totalPlayed = 0
   let totalDuration = 0
   let lastPlayed = 0
+  let sumRatio = 0
+  let matchedTracksCount = 0
 
-  for (const [key, data] of Object.entries(progressMap)) {
-    if (key.startsWith(`${workId}::`)) {
-      totalPlayed += data.currentTime || 0
-      totalDuration += data.duration || 0
-      if (data.lastPlayed && data.lastPlayed > lastPlayed) {
-        lastPlayed = data.lastPlayed
+  if (audioFiles.length > 0) {
+    for (const f of audioFiles) {
+      if (!f || !f.path) continue
+      const key = `${workId}::${f.path}`
+      const data = progressMap[key]
+      if (data) {
+        totalPlayed += data.currentTime || 0
+        totalDuration += data.duration || 0
+        if (data.lastPlayed && data.lastPlayed > lastPlayed) {
+          lastPlayed = data.lastPlayed
+        }
+        if (data.duration > 0) {
+          sumRatio += Math.min(1, Math.max(0, data.currentTime / data.duration))
+          matchedTracksCount++
+        }
+      }
+    }
+  } else {
+    // 作品尚未扫描加载 audioFiles 时的降级兜底
+    for (const [key, data] of Object.entries(progressMap)) {
+      if (key.startsWith(`${workId}::`)) {
+        totalPlayed += data.currentTime || 0
+        totalDuration += data.duration || 0
+        if (data.lastPlayed && data.lastPlayed > lastPlayed) {
+          lastPlayed = data.lastPlayed
+        }
+        if (data.duration > 0) {
+          sumRatio += Math.min(1, Math.max(0, data.currentTime / data.duration))
+          matchedTracksCount++
+        }
       }
     }
   }
 
-  const percentage = totalDuration > 0 ? Math.min(100, Math.round((totalPlayed / totalDuration) * 100)) : 0
+  const denominator = totalFilesCount > 0 ? totalFilesCount : matchedTracksCount
+  const percentage = denominator > 0
+    ? Math.min(100, Math.round((sumRatio / denominator) * 100))
+    : 0
 
   return {
     totalPlayed,
@@ -213,44 +333,45 @@ async function getWorkProgress(workId) {
   }
 }
 
+// 获取指定作品的总播放进度
+async function getWorkProgress(workId) {
+  const progressMap = dbData.progress || {}
+  const work = (dbData.works || []).find((w) => w.id === workId)
+  return calculateWorkProgress(work || { id: workId }, progressMap)
+}
+
 // 批量一次性获取所有作品的总播放进度（避免 N 次 IPC 循环）
 async function getAllWorksProgress() {
+  const works = dbData.works || []
   const progressMap = dbData.progress || {}
   const result = {}
 
-  for (const [key, data] of Object.entries(progressMap)) {
-    const splitIndex = key.indexOf('::')
-    if (splitIndex === -1) continue
-    const workId = key.slice(0, splitIndex)
-
-    if (!result[workId]) {
-      result[workId] = {
-        totalPlayed: 0,
-        totalDuration: 0,
-        percentage: 0,
-        lastPlayed: 0,
-      }
-    }
-
-    const item = result[workId]
-    item.totalPlayed += data.currentTime || 0
-    item.totalDuration += data.duration || 0
-    if (data.lastPlayed && data.lastPlayed > item.lastPlayed) {
-      item.lastPlayed = data.lastPlayed
-    }
-  }
-
-  for (const item of Object.values(result)) {
-    item.percentage = item.totalDuration > 0
-      ? Math.min(100, Math.round((item.totalPlayed / item.totalDuration) * 100))
-      : 0
+  for (const work of works) {
+    if (!work || !work.id) continue
+    result[work.id] = calculateWorkProgress(work, progressMap)
   }
 
   return result
 }
 
 async function saveProgress(workId, audioFile, progress) {
-  const key = `${workId}::${audioFile}`
+  let effectiveWorkId = workId
+
+  // 防御性纠偏：如果 audioFile 与 workId 不匹配（多发生于用户切作品时后台音频还在播），自动归位到真实所属作品
+  if (audioFile && !audioFile.startsWith('http') && typeof workId === 'string') {
+    if (!audioFile.toLowerCase().startsWith(workId.toLowerCase())) {
+      const realWork = (dbData.works || []).find((w) =>
+        (w.id && audioFile.toLowerCase().startsWith(w.id.toLowerCase())) ||
+        (w.folderPath && audioFile.toLowerCase().startsWith(w.folderPath.toLowerCase())) ||
+        (w.rjCode && audioFile.toLowerCase().includes(w.rjCode.toLowerCase()))
+      )
+      if (realWork) {
+        effectiveWorkId = realWork.id
+      }
+    }
+  }
+
+  const key = `${effectiveWorkId}::${audioFile}`
   dbData.progress[key] = {
     ...progress,
     lastPlayed: Date.now(),
@@ -645,6 +766,7 @@ async function clearAllHistory() {
 async function getRecentWorks(limit = 8) {
   const history = dbData.history || []
   const progressMap = dbData.progress || {}
+  const works = dbData.works || []
   const seen = new Set()
   const recent = []
   for (let i = history.length - 1; i >= 0; i--) {
@@ -655,19 +777,9 @@ async function getRecentWorks(limit = 8) {
     const audioFile = h.audioFile || ''
     const progressKey = `${h.workId}::${audioFile}`
     const progress = progressMap[progressKey] || null
-    let workProgress = 0
-    let workDuration = 0
-    let workLastPlayed = h.ts
-    for (const [key, data] of Object.entries(progressMap)) {
-      if (key.startsWith(`${h.workId}::`)) {
-        workProgress += data.currentTime || 0
-        workDuration += data.duration || 0
-        if (data.lastPlayed && data.lastPlayed > workLastPlayed) {
-          workLastPlayed = data.lastPlayed
-        }
-      }
-    }
-    const workPercentage = workDuration > 0 ? Math.min(100, Math.round((workProgress / workDuration) * 100)) : 0
+    const work = works.find((w) => w.id === h.workId) || { id: h.workId }
+    const calculated = calculateWorkProgress(work, progressMap)
+
     recent.push({
       workId: h.workId,
       title: h.title || '',
@@ -675,13 +787,13 @@ async function getRecentWorks(limit = 8) {
       circle: h.circle || '',
       cvs: h.cvs || [],
       tags: h.tags || [],
-      lastPlayed: workLastPlayed,
+      lastPlayed: calculated.lastPlayed || h.ts,
       audioFile: audioFile,
       audioName: h.audioName || '',
       currentTime: progress?.currentTime || 0,
       duration: progress?.duration || 0,
       percentage: progress && progress.duration > 0 ? Math.min(100, Math.round((progress.currentTime / progress.duration) * 100)) : 0,
-      workPercentage,
+      workPercentage: calculated.percentage,
       isUnfinished: progress && progress.duration > 0 && progress.currentTime > 0 && progress.currentTime < progress.duration * 0.95,
     })
     if (recent.length >= limit) break
@@ -928,6 +1040,12 @@ async function addFavorite(workId, workInfo = {}) {
     cover: workInfo.cover || '',
     circle: workInfo.circle || '',
     isOnline: !!workInfo.isOnline,
+    ...(workInfo.onlineId !== undefined && workInfo.onlineId !== null ? { onlineId: workInfo.onlineId } : {}),
+    ...(workInfo.rjCode ? { rjCode: workInfo.rjCode } : {}),
+    ...(Array.isArray(workInfo.cvs) && workInfo.cvs.length > 0 ? { cvs: workInfo.cvs } : {}),
+    ...(Array.isArray(workInfo.tags) && workInfo.tags.length > 0 ? { tags: workInfo.tags } : {}),
+    ...(workInfo.rating ? { rating: workInfo.rating } : {}),
+    ...(workInfo.releaseDate ? { releaseDate: workInfo.releaseDate } : {}),
     addedAt: Date.now(),
   }
   favorites.push(fav)
@@ -958,6 +1076,12 @@ async function toggleFavorite(workId, workInfo = {}) {
       cover: workInfo.cover || '',
       circle: workInfo.circle || '',
       isOnline: !!workInfo.isOnline,
+      ...(workInfo.onlineId !== undefined && workInfo.onlineId !== null ? { onlineId: workInfo.onlineId } : {}),
+      ...(workInfo.rjCode ? { rjCode: workInfo.rjCode } : {}),
+      ...(Array.isArray(workInfo.cvs) && workInfo.cvs.length > 0 ? { cvs: workInfo.cvs } : {}),
+      ...(Array.isArray(workInfo.tags) && workInfo.tags.length > 0 ? { tags: workInfo.tags } : {}),
+      ...(workInfo.rating ? { rating: workInfo.rating } : {}),
+      ...(workInfo.releaseDate ? { releaseDate: workInfo.releaseDate } : {}),
       addedAt: Date.now(),
     }
     favorites.push(fav)
@@ -1815,7 +1939,9 @@ module.exports = {
   initDB,
   getDB,
   getAllWorks,
+  getGrantableAssetPaths,
   addWork,
+  addWorks,
   updateWork,
   setWorksAudioFiles,
   deleteWork,
@@ -1892,5 +2018,7 @@ module.exports = {
   importData,
   getDataStats,
   getAllWorksProgress,
+  calculateWorkProgress,
+  autoFixProgressMismatches,
   flushDB,
 }

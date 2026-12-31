@@ -1,7 +1,9 @@
 import { useState, useEffect, useCallback, useMemo, memo, forwardRef, useImperativeHandle, useRef } from 'react'
 import './DiscoverView.css'
 import StateView from './StateView'
+import { CloseIcon } from './Icons'
 import { isSfwMode } from '../utils/sfw'
+import { formatDateYMD } from '../utils/format'
 
 // 全年龄模式：发现页强制只显示全年龄作品
 const SFW_ACTIVE = isSfwMode()
@@ -58,22 +60,7 @@ const formatDLCount = (count) => {
 }
 
 const WorkCard = memo(({ work, selectedWorkId, activeTags, activeVas, onSelectWork, onVaClick, onTagClick, getTranslatedText }) => {
-  const formatDate = (dateInput) => {
-    if (!dateInput) return ''
-    let date
-    if (typeof dateInput === 'number') {
-      date = new Date(dateInput)
-    } else {
-      date = new Date(dateInput)
-    }
-    if (isNaN(date.getTime())) return ''
-    const y = date.getFullYear()
-    const m = String(date.getMonth() + 1).padStart(2, '0')
-    const d = String(date.getDate()).padStart(2, '0')
-    return `${y}-${m}-${d}`
-  }
-
-  const displayDate = formatDate(work.release || work.create_date)
+  const displayDate = formatDateYMD(work.release || work.create_date)
 
   return (
     <div
@@ -930,7 +917,7 @@ const DiscoverView = memo(forwardRef(({ onSelectWork, selectedWorkId, onTranslat
                       ) : (
                         activeTags.map(tag => (
                           <span key={tag} className="filter-chip include" onClick={() => toggleTag(tag)}>
-                            {tag} ✕
+                            {tag} <CloseIcon size={11} />
                           </span>
                         ))
                       )}
@@ -950,7 +937,7 @@ const DiscoverView = memo(forwardRef(({ onSelectWork, selectedWorkId, onTranslat
                       ) : (
                         excludeTags.map(tag => (
                           <span key={tag} className="filter-chip exclude" onClick={() => toggleExcludeTag(tag)}>
-                            {tag} ✕
+                            {tag} <CloseIcon size={11} />
                           </span>
                         ))
                       )}
@@ -977,7 +964,7 @@ const DiscoverView = memo(forwardRef(({ onSelectWork, selectedWorkId, onTranslat
                       ) : (
                         activeVas.map(va => (
                           <span key={va} className="filter-chip include" onClick={() => toggleVa(va)}>
-                            {va} ✕
+                            {va} <CloseIcon size={11} />
                           </span>
                         ))
                       )}
@@ -1004,7 +991,7 @@ const DiscoverView = memo(forwardRef(({ onSelectWork, selectedWorkId, onTranslat
                       ) : (
                         excludeVas.map(va => (
                           <span key={va} className="filter-chip exclude" onClick={() => toggleExcludeVa(va)}>
-                            {va} ✕
+                            {va} <CloseIcon size={11} />
                           </span>
                         ))
                       )}
@@ -1038,7 +1025,7 @@ const DiscoverView = memo(forwardRef(({ onSelectWork, selectedWorkId, onTranslat
                       ) : (
                         activeCircles.map(circle => (
                           <span key={circle} className="filter-chip include" onClick={() => toggleCircle(circle)}>
-                            {circle} ✕
+                            {circle} <CloseIcon size={11} />
                           </span>
                         ))
                       )}
@@ -1065,7 +1052,7 @@ const DiscoverView = memo(forwardRef(({ onSelectWork, selectedWorkId, onTranslat
                       ) : (
                         excludeCircles.map(circle => (
                           <span key={circle} className="filter-chip exclude" onClick={() => toggleExcludeCircle(circle)}>
-                            {circle} ✕
+                            {circle} <CloseIcon size={11} />
                           </span>
                         ))
                       )}
@@ -1197,7 +1184,7 @@ const DiscoverView = memo(forwardRef(({ onSelectWork, selectedWorkId, onTranslat
             <span>{tagPickerMode === 'include' ? '选择包含标签' : '选择排除标签'}</span>
             <div className="tag-picker-actions">
               <span className="tag-count-text">共 {allTags.length} 个标签</span>
-              <button className="close-btn" onClick={() => setShowTagPicker(false)}>✕</button>
+              <button className="close-btn" onClick={() => setShowTagPicker(false)} aria-label="关闭"><CloseIcon size={16} /></button>
             </div>
           </div>
           <div className="tag-picker-search">

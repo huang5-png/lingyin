@@ -1,4 +1,5 @@
 import { memo, useState, useMemo } from 'react'
+import { CloseIcon, DiscIcon, HeadphonesIcon, InfoIcon, SwapIcon } from './Icons'
 import './VariantComparisonModal.css'
 
 export const VariantComparisonModal = memo(function VariantComparisonModal({
@@ -80,7 +81,7 @@ export const VariantComparisonModal = memo(function VariantComparisonModal({
             <span className="variant-modal-badge">A / B 声态异构</span>
             <h3 className="variant-modal-title">音轨多版本声学属性对比</h3>
           </div>
-          <button type="button" className="variant-modal-close" onClick={onClose}>✕</button>
+          <button type="button" className="variant-modal-close" onClick={onClose} aria-label="关闭"><CloseIcon size={16} /></button>
         </div>
 
         {/* 若场景包含 2 个以上备选，提供水平变体切换选择条 */}
@@ -105,7 +106,7 @@ export const VariantComparisonModal = memo(function VariantComparisonModal({
           {/* 当前版本 */}
           <div className="variant-side current-side">
             <div className="variant-side-badge">正在聆听</div>
-            <div className="variant-side-icon">{currentVariant?.icon || '💿'}</div>
+            <div className="variant-side-icon">{currentVariant?.icon || <DiscIcon size={22} />}</div>
             <div className="variant-side-name">{currentVariant?.label || '当前版本'}</div>
             <div className="variant-side-filename">{activeAudio?.displayName || activeAudio?.name}</div>
 
@@ -129,7 +130,7 @@ export const VariantComparisonModal = memo(function VariantComparisonModal({
           {effectiveTarget ? (
             <div className="variant-side target-side">
               <div className="variant-side-badge target">目标备选</div>
-              <div className="variant-side-icon">{effectiveTarget.icon || '🎧'}</div>
+              <div className="variant-side-icon">{effectiveTarget.icon || <HeadphonesIcon size={22} />}</div>
               <div className="variant-side-name">{effectiveTarget.label}</div>
               <div className="variant-side-filename">{effectiveTarget.rawName}</div>
 
@@ -153,7 +154,7 @@ export const VariantComparisonModal = memo(function VariantComparisonModal({
 
         <div className="variant-comparison-footer">
           <div className="variant-tips">
-            💡 点击立即切换将平滑保留当前播放进度，直通原生录音母带
+            <InfoIcon size={14} /> 点击立即切换将平滑保留当前播放进度，直通原生录音母带
           </div>
           <div className="variant-actions">
             <button type="button" className="variant-cancel-btn" onClick={onClose}>关闭</button>
@@ -163,7 +164,7 @@ export const VariantComparisonModal = memo(function VariantComparisonModal({
                 className="variant-swap-confirm-btn"
                 onClick={handleConfirmSwap}
               >
-                无缝热切至该版本 ⇄
+                无缝热切至该版本 <SwapIcon size={14} />
               </button>
             )}
           </div>

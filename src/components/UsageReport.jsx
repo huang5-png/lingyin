@@ -678,8 +678,9 @@ function TimelineChart({ timeline, range }) {
   const [showTrendline, setShowTrendline] = useState(true)
   const containerRef = useRef(null)
 
-  if (!timeline || timeline.length === 0) return null
-  const max = Math.max(1, ...timeline.map((t) => t.seconds))
+  // 所有 Hook 必须在任何提前 return 之前调用
+  const empty = !timeline || timeline.length === 0
+  const max = empty ? 1 : Math.max(1, ...timeline.map((t) => t.seconds))
   const W = 940
   const H = 280
   const padL = 58
@@ -689,14 +690,14 @@ function TimelineChart({ timeline, range }) {
   const plotW = W - padL - padR
   const plotH = H - padT - padB
   const barGap = 4
-  const barW = Math.max(2, (plotW / timeline.length) - barGap)
+  const barW = Math.max(2, (plotW / Math.max(1, timeline?.length || 0)) - barGap)
 
   const labelStep = range === 'year' || range === 'week'
     ? 1
     : Math.max(1, Math.ceil(timeline.length / 16))
 
   const trendlinePoints = useMemo(() => {
-    if (!showTrendline || timeline.length < 3) return null
+    if (empty || !showTrendline || timeline.length < 3) return null
     const windowSize = Math.min(7, Math.max(3, Math.floor(timeline.length / 4)))
     const smoothed = []
     for (let i = 0; i < timeline.length; i++) {
@@ -710,7 +711,7 @@ function TimelineChart({ timeline, range }) {
       const y = padT + plotH - (val / max) * plotH
       return { x, y }
     })
-  }, [timeline, showTrendline, barW, barGap, max, plotH, padT, padL])
+  }, [empty, timeline, showTrendline, barW, barGap, max, plotH, padT, padL])
 
   const trendlinePath = useMemo(() => {
     if (!trendlinePoints || trendlinePoints.length < 2) return null
@@ -723,6 +724,8 @@ function TimelineChart({ timeline, range }) {
     }
     return d
   }, [trendlinePoints])
+
+  if (empty) return null
 
   const handleMouseMove = (e, index) => {
     const svgRect = containerRef.current?.getBoundingClientRect() || { left: 0, top: 0 }

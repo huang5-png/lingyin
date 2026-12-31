@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useMemo, memo } from 'react'
 import './RecentPlaysView.css'
 import StateView from './StateView'
+import { formatMediaTime, formatDateYMD } from '../utils/format'
 
 const SkeletonItem = memo(() => {
   return (
@@ -80,28 +81,7 @@ const RecentPlaysView = memo(function RecentPlaysView({ works, onSelectWork, onP
 
   const formatDuration = (seconds) => {
     if (!seconds) return '--:--'
-    const mins = Math.floor(seconds / 60)
-    const secs = Math.floor(seconds % 60)
-    return `${mins}:${secs.toString().padStart(2, '0')}`
-  }
-
-  const formatDate = (timestamp) => {
-    if (!timestamp) return ''
-    const d = new Date(timestamp)
-    const now = new Date()
-    const diff = now - d
-    const days = Math.floor(diff / (1000 * 60 * 60 * 24))
-    if (days === 0) {
-      const hours = Math.floor(diff / (1000 * 60 * 60))
-      if (hours === 0) {
-        const mins = Math.floor(diff / (1000 * 60))
-        return mins <= 1 ? '刚刚' : `${mins} 分钟前`
-      }
-      return `${hours} 小时前`
-    }
-    if (days === 1) return '昨天'
-    if (days < 7) return `${days} 天前`
-    return `${d.getMonth() + 1}/${d.getDate()}`
+    return formatMediaTime(seconds)
   }
 
   const handleItemClick = useCallback((item) => {
@@ -265,7 +245,7 @@ const RecentPlaysView = memo(function RecentPlaysView({ works, onSelectWork, onP
                       </svg>
                       {item.duration > 0 ? `${formatDuration(item.currentTime)} / ${formatDuration(item.duration)}` : formatDuration(item.duration)}
                     </span>
-                    <span className="rp-time">{formatDate(item.lastPlayed)}</span>
+                    <span className="rp-time">{formatDateYMD(item.lastPlayed)}</span>
                   </div>
                 </div>
                 <div className="rp-item-actions">

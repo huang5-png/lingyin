@@ -1,29 +1,54 @@
-import { useState, useMemo, useCallback, useRef, useEffect } from 'react'
+import { useState, useMemo, useCallback, useRef, useEffect, lazy, Suspense } from 'react'
 import ErrorBoundary from './components/ErrorBoundary'
 import LeftNavBar from './components/LeftNavBar'
-import ImmersiveView from './components/ImmersiveView'
 import LibraryLayout from './components/LibraryLayout'
 import DiscoverLayout from './components/DiscoverLayout'
 import AudioPlayer from './components/AudioPlayer'
-import UsageReport from './components/UsageReport'
-import DownloadView from './components/DownloadView'
-import DownloadModal from './components/DownloadModal'
-import PlaylistView from './components/PlaylistView'
-import RecentPlaysView from './components/RecentPlaysView'
-import GlobalSearchModal from './components/GlobalSearchModal'
 import Toast from './components/Toast'
-import AddToPlaylistModal from './components/AddToPlaylistModal'
-import SettingsModal from './components/SettingsModal'
-import TagManagerModal from './components/TagManagerModal'
-import UpdateModal from './components/UpdateModal'
-import LightboxModal from './components/LightboxModal'
-import SensoryStampModal from './components/SensoryStampModal'
-import ChroniclePosterModal from './components/ChroniclePosterModal'
-import SeiyuuProfileModal from './components/SeiyuuProfileModal'
-import VariantComparisonModal from './components/VariantComparisonModal'
 import { useAppState } from './hooks/useAppState'
 import { useTags } from './hooks/useTags'
+import { usePlaybackSelector } from './hooks/usePlaybackTime'
 import './App.css'
+
+// 路由/弹窗级按需加载：首屏只保留导航、我的库/发现、播放器与 Toast，其余界面拆成异步分包。
+// 分包在首屏空闲后自动预加载，首次打开设置/沉浸页等时仍可立即显示。
+const importImmersiveView = () => import('./components/ImmersiveView')
+const importUsageReport = () => import('./components/UsageReport')
+const importDownloadView = () => import('./components/DownloadView')
+const importDownloadModal = () => import('./components/DownloadModal')
+const importPlaylistView = () => import('./components/PlaylistView')
+const importRecentPlaysView = () => import('./components/RecentPlaysView')
+const importGlobalSearchModal = () => import('./components/GlobalSearchModal')
+const importAddToPlaylistModal = () => import('./components/AddToPlaylistModal')
+const importSettingsModal = () => import('./components/SettingsModal')
+const importTagManagerModal = () => import('./components/TagManagerModal')
+const importUpdateModal = () => import('./components/UpdateModal')
+const importLightboxModal = () => import('./components/LightboxModal')
+const importSeiyuuProfileModal = () => import('./components/SeiyuuProfileModal')
+const importVariantComparisonModal = () => import('./components/VariantComparisonModal')
+
+const ImmersiveView = lazy(importImmersiveView)
+const UsageReport = lazy(importUsageReport)
+const DownloadView = lazy(importDownloadView)
+const DownloadModal = lazy(importDownloadModal)
+const PlaylistView = lazy(importPlaylistView)
+const RecentPlaysView = lazy(importRecentPlaysView)
+const GlobalSearchModal = lazy(importGlobalSearchModal)
+const AddToPlaylistModal = lazy(importAddToPlaylistModal)
+const SettingsModal = lazy(importSettingsModal)
+const TagManagerModal = lazy(importTagManagerModal)
+const UpdateModal = lazy(importUpdateModal)
+const LightboxModal = lazy(importLightboxModal)
+const SeiyuuProfileModal = lazy(importSeiyuuProfileModal)
+const VariantComparisonModal = lazy(importVariantComparisonModal)
+
+// 空闲预加载顺序：先首屏之后最可能点开的重界面，再是各类弹窗
+const LAZY_PRELOADERS = [
+  importSettingsModal, importImmersiveView, importGlobalSearchModal,
+  importPlaylistView, importRecentPlaysView, importUsageReport, importDownloadView,
+  importDownloadModal, importTagManagerModal, importVariantComparisonModal,
+  importLightboxModal, importSeiyuuProfileModal, importAddToPlaylistModal, importUpdateModal,
+]
 
 export default function App() {
   const {
@@ -81,6 +106,7 @@ export default function App() {
 
     // 收藏
     favoriteIds,
+    onlineFavoriteWorks,
     showOnlyFavorites,
     handleToggleFavorite,
     isFavorite,
@@ -172,8 +198,9 @@ export default function App() {
     playingWork,
     currentAudio,
     currentCues,
-    currentTime,
     duration,
+    pendingSeek,
+    selectionAutoPlay,
     handleSelectAudio,
     handleTimeUpdate,
     handleReady,
@@ -236,34 +263,6 @@ export default function App() {
     addCustomChapter,
     deleteCustomChapter,
 
-    // 双耳声场
-    handleToggleCompassTab,
-    currentAudioElement,
-
-    // 酥麻声能热力流与高能峰值
-    heatmapData,
-    peakMoments,
-    currentTingleIntensity,
-    isAnalyzingHeatmap,
-    jumpNextPeak,
-    jumpPrevPeak,
-
-    // 声之手账与感官心动印记
-    chronicleData,
-    stamps,
-    currentAudioStamps,
-    updateChronicle,
-    addStamp,
-    deleteStamp,
-    seekToStamp,
-    isStampModalOpen,
-    openStampModal,
-    closeStampModal,
-    isPosterModalOpen,
-    openPosterModal,
-    closePosterModal,
-    handleToggleChronicleTab,
-
     // 音声台本与随行剧场
     scriptFiles,
     selectedScriptPath,
@@ -282,9 +281,7 @@ export default function App() {
     handleUserScrollScript,
     handleResumeScriptSync,
     handleImportScriptFile,
-    handleQuoteToStamp,
     handleCopyScriptLine,
-    handleToggleScriptTab,
 
     // 声优宇宙星盘
     isSeiyuuProfileOpen,
@@ -312,12 +309,6 @@ export default function App() {
     closeVariantCompareModal,
     closeVariantModal,
     handleHotSwapVariant,
-
-    // 声景空间情境透镜
-    activeScenery,
-    setActiveScenery,
-    sceneryCounts,
-    currentWorkScenery,
   } = useAppState()
 
   const [isDragOver, setIsDragOver] = useState(false)
@@ -325,6 +316,46 @@ export default function App() {
 
   const [updateInfo, setUpdateInfo] = useState(null)
   const [showUpdateModal, setShowUpdateModal] = useState(false)
+  const [playerIsPlaying, setPlayerIsPlaying] = useState(false)
+  // SettingsModal 自带关闭淡出动画（isVisible 延迟隐藏），首次打开后保持挂载；
+  // 在首次打开之前不渲染其懒加载组件，让分包真正延后到需要时/空闲预加载时再取。
+  const [settingsEverOpened, setSettingsEverOpened] = useState(false)
+
+  useEffect(() => {
+    if (showSettingsModal) setSettingsEverOpened(true)
+  }, [showSettingsModal])
+
+  // 首屏渲染完成后在空闲时段按顺序预加载懒加载分包（本地资产，不阻塞首屏/不改变交互效果）
+  useEffect(() => {
+    let cancelled = false
+    const timers = []
+    const run = () => {
+      if (cancelled) return
+      let delay = 0
+      LAZY_PRELOADERS.forEach((load) => {
+        const timer = setTimeout(() => {
+          if (!cancelled) Promise.resolve(load()).catch(() => {})
+        }, delay)
+        timers.push(timer)
+        delay += 70
+      })
+    }
+    let idleId = null
+    let fallbackTimer = null
+    if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+      idleId = window.requestIdleCallback(run, { timeout: 2000 })
+    } else {
+      fallbackTimer = setTimeout(run, 1200)
+    }
+    return () => {
+      cancelled = true
+      timers.forEach(clearTimeout)
+      if (idleId != null) {
+        try { window.cancelIdleCallback?.(idleId) } catch (_) {}
+      }
+      if (fallbackTimer) clearTimeout(fallbackTimer)
+    }
+  }, [])
 
   useEffect(() => {
     if (!window.electronAPI?.onUpdateAvailable) return
@@ -343,6 +374,21 @@ export default function App() {
     setUpdateInfo(info)
     setShowUpdateModal(true)
   }, [])
+
+  const handleShowGalleryTab = useCallback(() => setRightTab('gallery'), [setRightTab])
+
+  // 当前曲目的书签数量只在书签/曲目变化时重算，不随播放进度每帧过滤数组
+  const currentTrackBookmarkCount = useMemo(() => {
+    if (!playingWork || !currentAudio) return 0
+    return bookmarks.filter((b) => b.workId === playingWork.id && b.audioPath === currentAudio.path).length
+  }, [bookmarks, playingWork, currentAudio])
+
+  // 书签命中高亮：只订阅“当前时间是否落在某个书签附近”这个布尔值，
+  // 平时进度 tick 不会让 App 重渲染，只有经过书签（或离开书签）时才更新一次按钮状态。
+  const hasCurrentBookmarkNow = usePlaybackSelector((time) => {
+    if (!playingWork || !currentAudio) return false
+    return hasBookmarkAtTime(playingWork.id, currentAudio.path, time)
+  })
 
   const handleDragEnter = useCallback((e) => {
     e.preventDefault()
@@ -386,13 +432,61 @@ export default function App() {
     }
 
     if (folderPaths.length > 0) {
-      handleAddFoldersByPath(folderPaths)
+      // 拖入的目录先向主进程授权只读访问，再进入扫描
+      Promise.resolve(window.electronAPI?.grantReadAccess?.(folderPaths))
+        .then(() => handleAddFoldersByPath(folderPaths))
+        .catch(() => handleAddFoldersByPath(folderPaths))
     }
   }, [handleAddFoldersByPath])
 
   const favoriteFilteredWorks = useMemo(() => {
-    return filteredWorks.filter(work => favoriteIds.has(work.id))
-  }, [filteredWorks, favoriteIds])
+    const localFavs = filteredWorks.filter(work => favoriteIds.has(work.id))
+    const existingIds = new Set(localFavs.map(w => w.id))
+    const extraOnline = (onlineFavoriteWorks || []).filter(w => !existingIds.has(w.id))
+    if (extraOnline.length === 0) return localFavs
+    const combined = [...localFavs, ...extraOnline]
+    const sortBy = librarySortBy || 'createdAt'
+    const sortOrder = librarySortOrder || 'desc'
+    combined.sort((a, b) => {
+      let valA, valB
+      switch (sortBy) {
+        case 'title':
+          valA = (a.title || a.folderName || '').toLowerCase()
+          valB = (b.title || b.folderName || '').toLowerCase()
+          break
+        case 'createdAt':
+          valA = a.createdAt || 0
+          valB = b.createdAt || 0
+          break
+        case 'updatedAt':
+          valA = a.updatedAt || 0
+          valB = b.updatedAt || 0
+          break
+        case 'duration':
+          valA = a.totalDuration || 0
+          valB = b.totalDuration || 0
+          break
+        case 'rating':
+          valA = a.rating || 0
+          valB = b.rating || 0
+          break
+        case 'release':
+          valA = a.releaseDate || a.createdAt || 0
+          valB = b.releaseDate || b.createdAt || 0
+          break
+        default:
+          valA = a.createdAt || 0
+          valB = b.createdAt || 0
+      }
+      if (typeof valA === 'string' && typeof valB === 'string') {
+        return sortOrder === 'asc'
+          ? valA.localeCompare(valB, 'zh-CN')
+          : valB.localeCompare(valA, 'zh-CN')
+      }
+      return sortOrder === 'asc' ? valA - valB : valB - valA
+    })
+    return combined
+  }, [filteredWorks, favoriteIds, onlineFavoriteWorks, librarySortBy, librarySortOrder])
 
   const lyricSubtitleStyle = useMemo(() => ({
     fontSize: settings.subtitleLyricFontSize || 14,
@@ -461,9 +555,8 @@ export default function App() {
     getTagColor,
   } = useTags({
     onToast: showToast,
-    onRefreshWorks: () => {
-      // 标签操作后刷新作品列表
-    },
+    // 标签重命名/合并/删除会改动 db 中的作品，必须回读作品列表
+    onRefreshWorks: loadWorks,
   })
 
   const handleOpenTagManager = useCallback(() => {
@@ -508,13 +601,24 @@ export default function App() {
     }
   }, [lastPlayedAudio, handleContinueListen])
 
+  const handleToggleTheaterMode = useCallback(() => {
+    setTheaterMode((prev) => !prev)
+  }, [setTheaterMode])
+
+  const handleToggleAutoCruise = useCallback(() => {
+    setAutoCruise((prev) => !prev)
+  }, [setAutoCruise])
+
+  const handleReloadSelectedOnlineTracks = useCallback(() => {
+    handleReloadOnlineTracks(selectedWork)
+  }, [handleReloadOnlineTracks, selectedWork])
+
   // 共享的布局 props（LibraryLayout 和 DiscoverLayout 共用部分）
   const commonLayoutProps = useMemo(() => ({
     // 播放相关
     audioFiles,
     currentAudio,
     cues: currentCues,
-    currentTime,
     onSeek: handleSeek,
     // 字幕相关
     subtitleOptions,
@@ -543,6 +647,7 @@ export default function App() {
     // 作品相关
     selectedWork,
     isFavorite: selectedWorkIsFavorite,
+    onToggleFavorite: handleToggleFavorite,
     onCloseDetail: handleCloseDetail,
     contentAreaRef,
     // 书签相关
@@ -584,16 +689,6 @@ export default function App() {
     onSeekToChapter: seekToChapter,
     onAddCustomChapter: addCustomChapter,
     onDeleteCustomChapter: deleteCustomChapter,
-    // 双耳声场
-    audioElement: currentAudioElement,
-    // 声之手账与感官印记
-    chronicleData,
-    stamps,
-    onUpdateChronicle: updateChronicle,
-    onOpenStampModal: openStampModal,
-    onOpenPosterModal: openPosterModal,
-    onSeekToStamp: seekToStamp,
-    onDeleteStamp: deleteStamp,
     // 音声台本与随行剧场
     scriptFiles,
     selectedScriptPath,
@@ -602,9 +697,9 @@ export default function App() {
     rawScriptText,
     loadingScript,
     theaterMode,
-    onToggleTheaterMode: () => setTheaterMode((prev) => !prev),
+    onToggleTheaterMode: handleToggleTheaterMode,
     autoCruise,
-    onToggleAutoCruise: () => setAutoCruise((prev) => !prev),
+    onToggleAutoCruise: handleToggleAutoCruise,
     scriptFontSize,
     onChangeScriptFontSize: setScriptFontSize,
     activeScriptLineIndex,
@@ -612,7 +707,6 @@ export default function App() {
     onUserScrollScript: handleUserScrollScript,
     onResumeScriptSync: handleResumeScriptSync,
     onImportScript: handleImportScriptFile,
-    onQuoteToStamp: handleQuoteToStamp,
     onCopyScriptLine: handleCopyScriptLine,
     // 声优星盘与系列相关
     onOpenSeiyuuProfile: openSeiyuuProfile,
@@ -621,18 +715,14 @@ export default function App() {
     collapseVariants,
     onToggleCollapseVariants: toggleCollapseVariants,
     onHotSwapVariant: handleHotSwapVariant,
-    // 声景情境透镜
-    activeScenery,
-    onSelectScenery: setActiveScenery,
-    sceneryCounts,
   }), [
-    audioFiles, currentAudio, currentCues, currentTime, handleSeek,
+    audioFiles, currentAudio, currentCues, handleSeek,
     subtitleOptions, selectedSubtitleIndex, handleSelectSubtitle, handleAddSubtitleFile,
     handleToggleTranslate, hasTranslation, settings.subtitleFontSize, lyricSubtitleStyle,
     handleTranslate, handleTranslateBatch, getTranslatedText, isTranslated, isTranslating, isAnyTranslating,
     handleEditMetadata, handleRefreshMetadata, handleRefreshSubtitles,
     handleOpenAddToPlaylistForAudio, handleAddToQueue, handlePlayNext,
-    selectedWork, selectedWorkIsFavorite, handleCloseDetail,
+    selectedWork, selectedWorkIsFavorite, handleToggleFavorite, handleCloseDetail,
     bookmarks, addBookmark, updateBookmark, deleteBookmark,
     rightPanelWidth, handleSplitterMouseDown, rightTab, setRightTab,
     handleFilterCV, handleFilterTag, handleToggleTagFilter, handleCircleClick, cvFilter, tagFilter,
@@ -641,15 +731,12 @@ export default function App() {
     settings,
     galleryImages, loadingGallery, openLightbox,
     chapters, activeChapter, duration, seekToChapter, addCustomChapter, deleteCustomChapter,
-    currentAudioElement,
-    chronicleData, stamps, updateChronicle, openStampModal, openPosterModal, seekToStamp, deleteStamp,
     scriptFiles, selectedScriptPath, setSelectedScriptPath, scriptLines, rawScriptText, loadingScript,
-    theaterMode, setTheaterMode, autoCruise, setAutoCruise, scriptFontSize, setScriptFontSize,
+    theaterMode, handleToggleTheaterMode, autoCruise, handleToggleAutoCruise, scriptFontSize, setScriptFontSize,
     activeScriptLineIndex, isUserScrollingScript, handleUserScrollScript, handleResumeScriptSync,
-    handleImportScriptFile, handleQuoteToStamp, handleCopyScriptLine,
+    handleImportScriptFile, handleCopyScriptLine,
     openSeiyuuProfile,
     variantAnalysis, collapseVariants, toggleCollapseVariants, handleHotSwapVariant,
-    activeScenery, setActiveScenery, sceneryCounts,
   ])
 
   return (
@@ -723,6 +810,8 @@ export default function App() {
           onSetWorkGroup={setWorkGroup}
           groupWorkCounts={groupWorkCounts}
           onSelectAudio={handleSelectAudio}
+          onDownload={handleOpenDownloadModal}
+          onReloadTracks={handleReloadSelectedOnlineTracks}
           isFavoritesView={false}
           bulkMode={bulkMode}
           bulkSelectedIds={bulkSelectedIds}
@@ -769,6 +858,8 @@ export default function App() {
           onSetWorkGroup={setWorkGroup}
           groupWorkCounts={groupWorkCounts}
           onSelectAudio={handleSelectAudio}
+          onDownload={handleOpenDownloadModal}
+          onReloadTracks={handleReloadSelectedOnlineTracks}
           isFavoritesView={true}
           bulkMode={bulkMode}
           bulkSelectedIds={bulkSelectedIds}
@@ -796,45 +887,53 @@ export default function App() {
           activeCV={''}
           activeTag={''}
           onDownload={handleOpenDownloadModal}
-          onReloadTracks={handleReloadOnlineTracks}
+          onReloadTracks={handleReloadSelectedOnlineTracks}
           onSelectAudio={handleSelectAudio}
         />
       )}
       {currentView === 'annual-report' && (
-        <div className="report-view">
-          <UsageReport />
-        </div>
+        <Suspense fallback={null}>
+          <div className="report-view">
+            <UsageReport />
+          </div>
+        </Suspense>
       )}
 
       {currentView === 'download' && (
-        <div className="download-view-wrapper">
-          <DownloadView
-            onToast={showToast}
-            onOpenSettings={handleOpenSettings}
-          />
-        </div>
+        <Suspense fallback={null}>
+          <div className="download-view-wrapper">
+            <DownloadView
+              onToast={showToast}
+              onOpenSettings={handleOpenSettings}
+            />
+          </div>
+        </Suspense>
       )}
 
       {currentView === 'playlist' && (
-        <PlaylistView
-          onPlayItem={handlePlayPlaylistItem}
-          onNavigateToWork={handleNavigateToWorkFromPlaylist}
-          onPlayAll={handlePlayPlaylist}
-          onAddAllToQueue={handleAddPlaylistToQueue}
-          onToast={showToast}
-        />
+        <Suspense fallback={null}>
+          <PlaylistView
+            onPlayItem={handlePlayPlaylistItem}
+            onNavigateToWork={handleNavigateToWorkFromPlaylist}
+            onPlayAll={handlePlayPlaylist}
+            onAddAllToQueue={handleAddPlaylistToQueue}
+            onToast={showToast}
+          />
+        </Suspense>
       )}
 
       {currentView === 'recent-plays' && (
-        <div className="recent-plays-wrapper">
-          <RecentPlaysView
-            works={works}
-            onSelectWork={handleSelectWork}
-            onAutoPlay={handleRecentPlayAutoPlay}
-            onContinueListen={handleContinueListen}
-            onToast={showToast}
-          />
-        </div>
+        <Suspense fallback={null}>
+          <div className="recent-plays-wrapper">
+            <RecentPlaysView
+              works={works}
+              onSelectWork={handleSelectWork}
+              onAutoPlay={handleRecentPlayAutoPlay}
+              onContinueListen={handleContinueListen}
+              onToast={showToast}
+            />
+          </div>
+        </Suspense>
       )}
 
       {toasts.length > 0 && (
@@ -855,6 +954,7 @@ export default function App() {
             cover={playingWork?.cover}
             onTimeUpdate={handleTimeUpdate}
             onReady={handleReady}
+            onPlayingChange={setPlayerIsPlaying}
             onFinish={handleFinish}
             onPrev={handlePrevAudio}
             onNext={handleNextAudio}
@@ -862,6 +962,8 @@ export default function App() {
             waveformHeight={settings.waveformHeight}
             defaultVolume={settings.defaultVolume}
             skipSeconds={settings.skipSeconds || 5}
+            resumeTime={pendingSeek && pendingSeek.path === currentAudio?.path ? pendingSeek.time : null}
+            autoPlayOnLoad={selectionAutoPlay}
             onToggleImmersive={handlePlayerCoverClickWrapped}
             onToast={showToast}
             queue={playQueue}
@@ -880,29 +982,14 @@ export default function App() {
             playbackRate={settings.playbackRate}
             onPlaybackRateChange={handlePlaybackRateChange}
             onAddBookmark={addBookmark}
-            hasCurrentBookmark={playingWork && currentAudio ? hasBookmarkAtTime(playingWork.id, currentAudio.path, currentTime) : false}
-            bookmarkCount={playingWork && currentAudio ? (bookmarks.filter(b => b.workId === playingWork.id && b.audioPath === currentAudio.path)).length : 0}
-            showSpectrum={settings.showSpectrum !== false}
-            spectrumMode={settings.spectrumMode || 'bars'}
-            spectrumSensitivity={settings.spectrumSensitivity || 1.5}
+            hasCurrentBookmark={hasCurrentBookmarkNow}
+            bookmarkCount={currentTrackBookmarkCount}
             chapters={chapters}
             activeChapter={activeChapter}
             onSeekToChapter={seekToChapter}
-            onToggleChaptersTab={() => setRightTab('chapters')}
             galleryImages={galleryImages}
             onOpenLightbox={openLightbox}
-            onToggleGalleryTab={() => setRightTab('gallery')}
-            onToggleCompassTab={handleToggleCompassTab}
-            heatmapData={heatmapData}
-            peakMoments={peakMoments}
-            stamps={currentAudioStamps}
-            currentTingleIntensity={currentTingleIntensity}
-            onSeekToPeak={(peak) => playerRef.current?.seekTo(peak.time)}
-            onSeekToStamp={seekToStamp}
-            onOpenStampModal={openStampModal}
-            onJumpNextPeak={jumpNextPeak}
-            onToggleChronicleTab={handleToggleChronicleTab}
-            onToggleScriptTab={handleToggleScriptTab}
+            onToggleGalleryTab={handleShowGalleryTab}
             // 变体
             hasTrackVariants={hasTrackVariants}
             currentTrackVariant={currentTrackVariant || currentVariantInfo}
@@ -917,154 +1004,162 @@ export default function App() {
       </div>
 
       {isImmersive && playingWork && (
-        <ImmersiveView
-          work={playingWork}
-          currentCues={currentCues}
-          currentTime={currentTime}
-          duration={duration}
-          subtitleFontSize={settings.subtitleFontSize}
-          subtitleStyleSettings={immersiveSubtitleStyle}
-          playerRef={playerRef}
-          onClose={handleCloseImmersive}
-          onPrev={handlePrevAudio}
-          onNext={handleNextAudio}
-          skipSeconds={settings.skipSeconds || 5}
-          hasTranslation={hasTranslation}
-          onToggleTranslate={handleToggleTranslate}
-          isTranslating={isAnyTranslating}
-          playbackRate={settings.playbackRate}
-          onPlaybackRateChange={handlePlaybackRateChange}
-          onAddBookmark={addBookmark}
-          hasCurrentBookmark={playingWork && currentAudio ? hasBookmarkAtTime(playingWork.id, currentAudio.path, currentTime) : false}
-          bookmarkCount={playingWork && currentAudio ? (bookmarks.filter(b => b.workId === playingWork.id && b.audioPath === currentAudio.path)).length : 0}
-          showSpectrum={settings.showSpectrum !== false}
-          spectrumMode={settings.spectrumMode || 'bars'}
-          spectrumSensitivity={settings.spectrumSensitivity || 1.5}
-          galleryImages={galleryImages}
-          heatmapData={heatmapData}
-          peakMoments={peakMoments}
-          stamps={currentAudioStamps}
-          currentTingleIntensity={currentTingleIntensity}
-          onOpenStampModal={openStampModal}
-          onJumpNextPeak={jumpNextPeak}
-          scriptLines={scriptLines}
-          activeScriptLineIndex={activeScriptLineIndex}
-          hasTrackVariants={hasTrackVariants}
-          currentTrackVariant={currentTrackVariant || currentVariantInfo}
-          siblingTrackVariants={siblingTrackVariants || activeSiblingVariants}
-          onOpenVariantCompare={openVariantCompareModal || openVariantModal}
-          onHotSwapVariant={handleHotSwapVariant}
-        />
+        <Suspense fallback={null}>
+          <ImmersiveView
+            work={playingWork}
+            currentCues={currentCues}
+            duration={duration}
+            isPlaying={playerIsPlaying}
+            subtitleFontSize={settings.subtitleFontSize}
+            subtitleStyleSettings={immersiveSubtitleStyle}
+            playerRef={playerRef}
+            onClose={handleCloseImmersive}
+            onPrev={handlePrevAudio}
+            onNext={handleNextAudio}
+            skipSeconds={settings.skipSeconds || 5}
+            hasTranslation={hasTranslation}
+            onToggleTranslate={handleToggleTranslate}
+            isTranslating={isAnyTranslating}
+            playbackRate={settings.playbackRate}
+            onPlaybackRateChange={handlePlaybackRateChange}
+            onAddBookmark={addBookmark}
+            hasCurrentBookmark={hasCurrentBookmarkNow}
+            bookmarkCount={currentTrackBookmarkCount}
+            galleryImages={galleryImages}
+            scriptLines={scriptLines}
+            activeScriptLineIndex={activeScriptLineIndex}
+            hasTrackVariants={hasTrackVariants}
+            currentTrackVariant={currentTrackVariant || currentVariantInfo}
+            siblingTrackVariants={siblingTrackVariants || activeSiblingVariants}
+            onOpenVariantCompare={openVariantCompareModal || openVariantModal}
+            onHotSwapVariant={handleHotSwapVariant}
+          />
+        </Suspense>
       )}
 
-      <SettingsModal
-        isOpen={showSettingsModal}
-        onClose={handleCloseSettings}
-        onSave={handleSaveSettings}
-        currentSettings={settings}
-        defaultTab={settingsDefaultTab}
-        onOpenUpdateModal={handleOpenUpdateModal}
-        onRefreshLibrary={loadWorks}
-        showToast={showToast}
-      />
+      {(showSettingsModal || settingsEverOpened) && (
+        <Suspense fallback={null}>
+          <SettingsModal
+            isOpen={showSettingsModal}
+            onClose={handleCloseSettings}
+            onSave={handleSaveSettings}
+            currentSettings={settings}
+            defaultTab={settingsDefaultTab}
+            onOpenUpdateModal={handleOpenUpdateModal}
+            onRefreshLibrary={loadWorks}
+            showToast={showToast}
+          />
+        </Suspense>
+      )}
 
-      <UpdateModal
-        isOpen={showUpdateModal}
-        updateInfo={updateInfo}
-        onClose={() => setShowUpdateModal(false)}
-        showToast={showToast}
-        mirrorUrl={settings?.githubMirror}
-      />
+      {showUpdateModal && (
+        <Suspense fallback={null}>
+          <UpdateModal
+            isOpen={showUpdateModal}
+            updateInfo={updateInfo}
+            onClose={() => setShowUpdateModal(false)}
+            showToast={showToast}
+            mirrorUrl={settings?.githubMirror}
+          />
+        </Suspense>
+      )}
 
-      <TagManagerModal
-        isOpen={showTagManager}
-        onClose={handleCloseTagManager}
-        allTags={allTagsWithMeta}
-        loading={tagsLoading}
-        onSetColor={setTagColor}
-        onRename={renameTag}
-        onMerge={mergeTags}
-        onDelete={deleteTag}
-        onRefresh={loadTags}
-      />
+      {showTagManager && (
+        <Suspense fallback={null}>
+          <TagManagerModal
+            isOpen={showTagManager}
+            onClose={handleCloseTagManager}
+            allTags={allTagsWithMeta}
+            loading={tagsLoading}
+            onSetColor={setTagColor}
+            onRename={renameTag}
+            onMerge={mergeTags}
+            onDelete={deleteTag}
+            onRefresh={loadTags}
+          />
+        </Suspense>
+      )}
 
       {showDownloadModal && selectedWork && selectedWork.isOnline && (
-        <DownloadModal
-          work={selectedWork}
-          onClose={handleCloseDownloadModal}
-          onNavigateToDownload={handleNavigateToDownload}
-        />
+        <Suspense fallback={null}>
+          <DownloadModal
+            work={selectedWork}
+            onClose={handleCloseDownloadModal}
+            onNavigateToDownload={handleNavigateToDownload}
+          />
+        </Suspense>
       )}
 
-      <GlobalSearchModal
-        isOpen={showGlobalSearch}
-        onClose={handleCloseGlobalSearch}
-        works={works}
-        currentAudio={currentAudio}
-        currentWork={selectedWork}
-        favoriteIds={favoriteIds}
-        onSelectWork={handleGlobalSearchSelectWork}
-        onPlayAudio={handleGlobalSearchPlayAudio}
-        onSelectPlaylist={handleGlobalSearchSelectPlaylist}
-        onSelectOnlineWork={handleGlobalSearchSelectOnlineWork}
-      />
+      {showGlobalSearch && (
+        <Suspense fallback={null}>
+          <GlobalSearchModal
+            isOpen={showGlobalSearch}
+            onClose={handleCloseGlobalSearch}
+            works={works}
+            currentAudio={currentAudio}
+            currentWork={selectedWork}
+            favoriteIds={favoriteIds}
+            onSelectWork={handleGlobalSearchSelectWork}
+            onPlayAudio={handleGlobalSearchPlayAudio}
+            onSelectPlaylist={handleGlobalSearchSelectPlaylist}
+            onSelectOnlineWork={handleGlobalSearchSelectOnlineWork}
+          />
+        </Suspense>
+      )}
 
       {addToPlaylistTarget && (
-        <AddToPlaylistModal
-          target={addToPlaylistTarget}
-          onClose={handleCloseAddToPlaylist}
-          onToast={showToast}
-        />
+        <Suspense fallback={null}>
+          <AddToPlaylistModal
+            target={addToPlaylistTarget}
+            onClose={handleCloseAddToPlaylist}
+            onToast={showToast}
+          />
+        </Suspense>
       )}
 
-      <LightboxModal
-        images={galleryImages}
-        currentIndex={lightboxIndex}
-        isOpen={isLightboxOpen}
-        onClose={closeLightbox}
-        onSelectIndex={setLightboxIndex}
-      />
+      {isLightboxOpen && (
+        <Suspense fallback={null}>
+          <LightboxModal
+            images={galleryImages}
+            currentIndex={lightboxIndex}
+            isOpen={isLightboxOpen}
+            onClose={closeLightbox}
+            onSelectIndex={setLightboxIndex}
+          />
+        </Suspense>
+      )}
 
-      <SensoryStampModal
-        isOpen={isStampModalOpen}
-        currentTime={currentTime}
-        currentAudio={currentAudio}
-        onClose={closeStampModal}
-        onSaveStamp={addStamp}
-      />
-
-      <ChroniclePosterModal
-        isOpen={isPosterModalOpen}
-        work={playingWork || selectedWork}
-        chronicleData={chronicleData}
-        stamps={stamps}
-        onClose={closePosterModal}
-        onToast={showToast}
-      />
-
-      <SeiyuuProfileModal
-        isOpen={isSeiyuuProfileOpen}
-        onClose={closeSeiyuuProfile}
-        profileData={seiyuuProfileData}
-        onStartRadio={handleStartSeiyuuRadio}
-        onFilterThisCV={handleFilterThisCV}
-        onSelectWork={handleSelectWork}
-      />
-      <VariantComparisonModal
-        isOpen={isVariantModalOpen || isVariantCompareOpen}
-        onClose={closeVariantModal || closeVariantCompareModal}
-        currentAudio={currentAudio}
-        currentTrack={currentAudio}
-        currentVariant={currentTrackVariant || currentVariantInfo}
-        targetVariant={variantCompareTarget}
-        variantGroup={variantAnalysis?.sceneGroupMap?.get(currentAudio?.path)}
-        onHotSwap={handleHotSwapVariant}
-        onSelectTrack={(track) => {
-          handleHotSwapVariant(track)
-          if (closeVariantModal) closeVariantModal()
-          if (closeVariantCompareModal) closeVariantCompareModal()
-        }}
-      />
+      {isSeiyuuProfileOpen && (
+        <Suspense fallback={null}>
+          <SeiyuuProfileModal
+            isOpen={isSeiyuuProfileOpen}
+            onClose={closeSeiyuuProfile}
+            profileData={seiyuuProfileData}
+            onStartRadio={handleStartSeiyuuRadio}
+            onFilterThisCV={handleFilterThisCV}
+            onSelectWork={handleSelectWork}
+          />
+        </Suspense>
+      )}
+      {(isVariantModalOpen || isVariantCompareOpen) && (
+        <Suspense fallback={null}>
+          <VariantComparisonModal
+            isOpen={isVariantModalOpen || isVariantCompareOpen}
+            onClose={closeVariantModal || closeVariantCompareModal}
+            currentAudio={currentAudio}
+            currentTrack={currentAudio}
+            currentVariant={currentTrackVariant || currentVariantInfo}
+            targetVariant={variantCompareTarget}
+            variantGroup={variantAnalysis?.sceneGroupMap?.get(currentAudio?.path)}
+            onHotSwap={handleHotSwapVariant}
+            onSelectTrack={(track) => {
+              handleHotSwapVariant(track)
+              if (closeVariantModal) closeVariantModal()
+              if (closeVariantCompareModal) closeVariantCompareModal()
+            }}
+          />
+        </Suspense>
+      )}
 
       {isDragOver && (
         <div className="drag-drop-overlay">

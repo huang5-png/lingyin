@@ -17,10 +17,10 @@
   --border-soft: #ebebeb;
   --border-hover: #cdcabf;
 
-  --text-primary: #3d3929;
-  --text-secondary: #6e6d68;
-  --text-tertiary: #9b988c;
-  --text-muted: #9b988c;
+  --text-primary: #302d22;
+  --text-secondary: #59564e;
+  --text-tertiary: #6d695f;
+  --text-muted: #6d695f;
   --text-on-accent: #ffffff;
 
   --brand-primary: #c96442;
@@ -71,9 +71,10 @@
   --transition-ease-out: cubic-bezier(0, 0, 0.2, 1);
   --transition-ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
 
-  --font-family: 'Lora', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', Georgia, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', 'Yu Gothic', 'Meiryo', serif;
-  --font-heading: 'Poppins', 'Lora', 'PingFang SC', 'Microsoft YaHei', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-  --font-mono: 'Geist Mono', 'SF Mono', 'Monaco', 'Consolas', monospace;
+  --font-family: 'Anthropic Sans', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-heading: 'Anthropic Sans', 'PingFang SC', 'Microsoft YaHei', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-serif: 'Anthropic Serif', 'Anthropic Sans', 'PingFang SC', 'Microsoft YaHei', Georgia, 'Times New Roman', serif;
+  --font-mono: 'Anthropic Mono', 'SF Mono', 'Monaco', 'Consolas', monospace;
 
   --font-size-xs: 11px;
   --font-size-sm: 12px;
@@ -124,10 +125,10 @@
   --border-soft: #2c2c2b;
   --border-hover: #4a4a43;
 
-  --text-primary: #f1f1ef;
-  --text-secondary: #b7b5a9;
-  --text-tertiary: #908e84;
-  --text-muted: #908e84;
+  --text-primary: #f2f1ed;
+  --text-secondary: #c5c2b6;
+  --text-tertiary: #a09d93;
+  --text-muted: #a09d93;
   --text-on-accent: #141413;
 
   --accent-primary: #d97757;
@@ -189,13 +190,13 @@ body::before {
   left: 0;
   right: 0;
   bottom: 0;
-  background: linear-gradient(135deg, #faf9f5 0%, #f5f4ef 50%, #ede9de 100%);
+  background: var(--bg-primary);
   pointer-events: none;
   z-index: 0;
 }
 
 [data-theme="dark"] body::before {
-  background: linear-gradient(135deg, #262624 0%, #2c2c2b 50%, #30302e 100%);
+  background: var(--bg-primary);
 }
 
 #root {
@@ -393,7 +394,7 @@ a:hover {
   }
 }
 
-/* Claude 标题字体 — Poppins */
+/* Claude 界面标题 — Anthropic Sans（拉丁字符使用内嵌字体，中文走系统回退） */
 h1, h2, h3, h4, h5, h6,
 .app-title, .work-title, .hero-title, .section-title,
 .settings-title, .foot-logo, .report-title, .metric-label,
@@ -403,13 +404,13 @@ h1, h2, h3, h4, h5, h6,
   letter-spacing: -0.01em;
 }
 
-/* Claude 正文 — Lora */
+/* Claude 界面正文 — Anthropic Sans */
 p, span, label, li, td, th, caption,
 .text-content, .description, .subtitle-text {
   font-family: var(--font-family);
 }
 
-/* 确保按钮文字用 Poppins（Claude 按钮） */
+/* 确保按钮文字用 Anthropic Sans */
 button, .btn, .action-btn, .primary-btn, .secondary-btn,
 .add-btn, .add-media-library-btn, .filter-chip, .filter-tag,
 .filter-tab, .nav-item, .view-btn {
@@ -419,8 +420,66 @@ button, .btn, .action-btn, .primary-btn, .secondary-btn,
   line-height: 1.1;
 }
 
-/* 确保输入框用正文 Lora */
+/* 确保输入框用 Anthropic Sans */
 input, textarea, select {
   font-family: var(--font-family);
   font-weight: 400;
+}
+
+/* 统一线性 SVG 图标与文字居中对齐 */
+.franchise-flag,
+.variant-toggle-icon,
+.related-section-icon,
+.section-icon,
+.script-tool-icon,
+.script-ctrl-icon,
+.immersive-script-icon,
+.teleprompter-title,
+.se-icon,
+.action-bracket-icon,
+.resume-icon,
+.variant-item-check,
+.variant-item-action,
+.variant-compare-btn,
+.variant-swap-confirm-btn,
+.seiyuu-filter-btn,
+.radio-wave-icon,
+.cv-astral-btn,
+.script-tool-btn,
+.line-action-pill,
+.filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  vertical-align: middle;
+}
+
+.cv-astral-btn {
+  padding: 2px;
+  gap: 0;
+}
+
+.filter-chip {
+  gap: 4px;
+}
+
+.filter-chip svg {
+  opacity: 0.72;
+}
+
+.import-warning,
+.variant-tips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.seiyuu-avatar-icon,
+.work-mini-thumb-fallback,
+.added-icon,
+.empty-script-icon,
+.file-done {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }

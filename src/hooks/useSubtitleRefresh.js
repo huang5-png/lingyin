@@ -1,6 +1,7 @@
 import { useCallback } from 'react'
-import { scanFolder, getExtension } from '../utils/scanner'
+import { scanFolder, getExtension, findAllSubtitlesForAudio } from '../utils/scanner'
 import { parseSubtitle } from '../utils/subtitleParser'
+import { extractOnlineSubtitles } from '../utils/onlineSubtitles'
 
 export function useSubtitleRefresh({
   selectedWork,
@@ -19,22 +20,33 @@ export function useSubtitleRefresh({
   const handleRefreshSubtitles = useCallback(async () => {
     if (!selectedWork) return
     try {
-      const r = await scanFolder(selectedWork.folderPath)
-      const filesWithDuration = await Promise.all(
-        r.audioFiles.map(async (f) => {
-          try {
-            const dur = await window.electronAPI.getAudioDuration(f.path)
-            return { ...f, duration: dur ? Math.round(dur) : null }
-          } catch {
-            return f
-          }
-        })
-      )
-      setAudioFiles(filesWithDuration)
-      setAllSubtitleFiles(r.subtitleFiles)
+      let refreshedSubtitleFiles = []
+      if (selectedWork.isOnline) {
+        // 在线作品没有本地目录可扫描：重新获取 tracks 并从 text 轨道提取字幕
+        const tracks = await window.electronAPI.asmrOneGetTracks(selectedWork.onlineId)
+        refreshedSubtitleFiles = extractOnlineSubtitles(tracks)
+        setAllSubtitleFiles(refreshedSubtitleFiles)
+      } else {
+        const r = await scanFolder(selectedWork.folderPath)
+        const filesWithDuration = await Promise.all(
+          r.audioFiles.map(async (f) => {
+            try {
+              const dur = await window.electronAPI.getAudioDuration(f.path)
+              return { ...f, duration: dur ? Math.round(dur) : null }
+            } catch {
+              return f
+            }
+          })
+        )
+        setAudioFiles(filesWithDuration)
+        refreshedSubtitleFiles = r.subtitleFiles
+        setAllSubtitleFiles(refreshedSubtitleFiles)
+      }
 
       if (currentAudio) {
-        const newSubtitleOptions = findMatchedSubtitles(currentAudio.name, currentAudio.path)
+        const newSubtitleOptions = selectedWork.isOnline
+          ? findAllSubtitlesForAudio(currentAudio.name, refreshedSubtitleFiles, currentAudio.path)
+          : findMatchedSubtitles(currentAudio.name, currentAudio.path)
         const currentSubPath = subtitleOptions[selectedSubtitleIndex]?.file?.path
         let newSelectedIndex = newSubtitleOptions.length > 0 ? 0 : -1
 

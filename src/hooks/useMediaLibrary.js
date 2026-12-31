@@ -12,6 +12,24 @@ function buildIndexFields(scanAudioFiles) {
   }
 }
 
+// 统一的本地作品记录构造：三条添加入口共用，避免字段各自漂移
+function buildLocalWorkMetadata(folderPath, folderName, scanAudioFiles) {
+  return {
+    id: folderPath,
+    folderPath,
+    folderName,
+    rjCode: extractRJCode(folderName),
+    title: folderName,
+    ...buildIndexFields(scanAudioFiles),
+    cover: '',
+    rating: 0,
+    tags: [],
+    cvs: [],
+    circle: '',
+    description: '',
+  }
+}
+
 export function useMediaLibrary({ showToast, setSelectedWork, selectedWork }) {
   const [works, setWorks] = useState([])
   const [isLoadingWorks, setIsLoadingWorks] = useState(true)
@@ -24,30 +42,35 @@ export function useMediaLibrary({ showToast, setSelectedWork, selectedWork }) {
     latestAudioFilesRef.current = audioFiles
   }, [audioFiles])
 
-  // 选中作品时加载音频文件（优先秒开展示缓存，后台增量刷新）
+  // 选中作品时加载音频文件（优先秒开展示缓存，后台增量刷新）。
+  // 只依赖真正影响扫描的字段：收藏/评分/标题等元数据变化不会触发重新扫盘与时长探测。
+  const selectedWorkId = selectedWork?.id
+  const selectedWorkFolderPath = selectedWork?.folderPath
+  const selectedWorkIsOnline = !!selectedWork?.isOnline
+  const selectedWorkAudioFiles = selectedWork?.audioFiles
   useEffect(() => {
     let cancelled = false
     if (selectedWork) {
-      if (selectedWork.isOnline) {
+      if (selectedWorkIsOnline) {
         return
       }
 
       // 1. 极致秒开：若作品已有索引音频文件，立即同步呈现，消除骨架屏等待
-      if (Array.isArray(selectedWork.audioFiles) && selectedWork.audioFiles.length > 0) {
-        setAudioFiles(selectedWork.audioFiles)
+      if (Array.isArray(selectedWorkAudioFiles) && selectedWorkAudioFiles.length > 0) {
+        setAudioFiles(selectedWorkAudioFiles)
       }
 
       // 建立已知时长缓存字典
       const durationCache = new Map()
-      if (Array.isArray(selectedWork.audioFiles)) {
-        for (const item of selectedWork.audioFiles) {
+      if (Array.isArray(selectedWorkAudioFiles)) {
+        for (const item of selectedWorkAudioFiles) {
           if (item?.path && typeof item.duration === 'number' && item.duration > 0) {
             durationCache.set(item.path, item.duration)
           }
         }
       }
 
-      scanFolder(selectedWork.folderPath).then(async (r) => {
+      scanFolder(selectedWorkFolderPath).then(async (r) => {
         if (cancelled) return
 
         // 2. 带并发限制的受限池（最大 4 并发），防止外置移动硬盘或机械盘卡死
@@ -93,7 +116,7 @@ export function useMediaLibrary({ showToast, setSelectedWork, selectedWork }) {
     return () => {
       cancelled = true
     }
-  }, [selectedWork])
+  }, [selectedWorkId, selectedWorkFolderPath, selectedWorkIsOnline, selectedWorkAudioFiles])
 
   // 加载所有作品
   const loadWorks = useCallback(async () => {
@@ -167,27 +190,16 @@ export function useMediaLibrary({ showToast, setSelectedWork, selectedWork }) {
       }
 
       const folderName = scanResult.folderName
-      const rjCode = extractRJCode(folderName)
-
-      const metadata = {
-        id: folderPath,
-        folderPath,
-        folderName,
-        rjCode,
-        title: folderName,
-        ...buildIndexFields(scanResult.audioFiles),
-        cover: '',
-        rating: 0,
-        tags: [],
-        cvs: [],
-        circle: '',
-        description: '',
-      }
+      const metadata = buildLocalWorkMetadata(folderPath, folderName, scanResult.audioFiles)
 
       const savedWork = await window.electronAPI.dbAddWork(metadata)
-      setWorks((prev) => [...prev, savedWork])
+      // 幂等更新：若该文件夹已在内存列表（重复添加同一目录），只替换不重复追加
+      setWorks((prev) => {
+        const exists = prev.some((w) => w.id === savedWork.id)
+        return exists ? prev.map((w) => (w.id === savedWork.id ? { ...w, ...savedWork } : w)) : [...prev, savedWork]
+      })
       setSelectedWork(savedWork)
-      fetchDlsiteMetadataAsync(savedWork.id, folderName, rjCode)
+      fetchDlsiteMetadataAsync(savedWork.id, folderName, metadata.rjCode)
       return true
     } catch (e) {
       console.error('Failed to add folder:', e)
@@ -213,35 +225,25 @@ export function useMediaLibrary({ showToast, setSelectedWork, selectedWork }) {
 
       let addedCount = 0
       const newWorks = []
+      const pendingWorks = []
 
       for (const result of scanResults) {
         if (existingPaths.has(result.folderPath)) {
           continue
         }
+        pendingWorks.push(buildLocalWorkMetadata(result.folderPath, result.folderName, result.audioFiles))
+        existingPaths.add(result.folderPath)
+      }
 
-        const folderName = result.folderName
-        const rjCode = extractRJCode(folderName)
-
-        const metadata = {
-          id: result.folderPath,
-          folderPath: result.folderPath,
-          folderName,
-          rjCode,
-          title: folderName,
-          ...buildIndexFields(result.audioFiles),
-          cover: '',
-          rating: 0,
-          tags: [],
-          cvs: [],
-          circle: '',
-          description: '',
+      if (pendingWorks.length > 0) {
+        // 一次 IPC、一次落盘完成批量添加
+        const savedWorks = await window.electronAPI.dbAddWorks(pendingWorks)
+        for (const savedWork of savedWorks) {
+          if (!savedWork) continue
+          newWorks.push(savedWork)
+          addedCount++
+          fetchDlsiteMetadataAsync(savedWork.id, savedWork.folderName, savedWork.rjCode)
         }
-
-        const savedWork = await window.electronAPI.dbAddWork(metadata)
-        newWorks.push(savedWork)
-        addedCount++
-
-        fetchDlsiteMetadataAsync(savedWork.id, folderName, rjCode)
       }
 
       if (newWorks.length > 0) {
@@ -265,6 +267,7 @@ export function useMediaLibrary({ showToast, setSelectedWork, selectedWork }) {
 
       let addedCount = 0
       const newWorks = []
+      const pendingWorks = []
 
       for (const folderPath of folderPaths) {
         if (existingPaths.has(folderPath)) {
@@ -278,30 +281,19 @@ export function useMediaLibrary({ showToast, setSelectedWork, selectedWork }) {
           }
 
           const folderName = scanResult.folderName
-          const rjCode = extractRJCode(folderName)
-
-          const metadata = {
-            id: folderPath,
-            folderPath,
-            folderName,
-            rjCode,
-            title: folderName,
-            ...buildIndexFields(scanResult.audioFiles),
-            cover: '',
-            rating: 0,
-            tags: [],
-            cvs: [],
-            circle: '',
-            description: '',
-          }
-
-          const savedWork = await window.electronAPI.dbAddWork(metadata)
-          newWorks.push(savedWork)
-          addedCount++
-
-          fetchDlsiteMetadataAsync(savedWork.id, folderName, rjCode)
+          pendingWorks.push(buildLocalWorkMetadata(folderPath, folderName, scanResult.audioFiles))
         } catch (e) {
           console.warn('跳过无效的文件夹:', folderPath, e.message)
+        }
+      }
+
+      if (pendingWorks.length > 0) {
+        const savedWorks = await window.electronAPI.dbAddWorks(pendingWorks)
+        for (const savedWork of savedWorks) {
+          if (!savedWork) continue
+          newWorks.push(savedWork)
+          addedCount++
+          fetchDlsiteMetadataAsync(savedWork.id, savedWork.folderName, savedWork.rjCode)
         }
       }
 

@@ -1,26 +1,16 @@
 import { useMemo, useEffect, useRef, useCallback, memo, useState } from 'react'
 import { findCurrentCue, formatTime } from '../utils/subtitleParser'
 import { PLAYBACK_RATES } from '../utils/playback'
-import SpectrumVisualizer from './SpectrumVisualizer'
-import SoundstageCompass from './SoundstageCompass'
+import { throttle } from '../utils/throttle'
 import TrackVariantCapsule from './TrackVariantCapsule'
+import { usePlaybackTime } from '../hooks/usePlaybackTime'
+import { ScriptIcon, CloseIcon } from './Icons'
 import './ImmersiveView.css'
-
-function throttle(fn, delay) {
-  let lastTime = 0
-  return function (...args) {
-    const now = performance.now()
-    if (now - lastTime >= delay) {
-      lastTime = now
-      fn.apply(this, args)
-    }
-  }
-}
 
 const ImmersiveView = memo(function ImmersiveView({
   work,
   currentCues,
-  currentTime,
+  currentTime: propCurrentTime,
   duration,
   isPlaying,
   subtitleFontSize,
@@ -38,19 +28,8 @@ const ImmersiveView = memo(function ImmersiveView({
   onAddBookmark,
   hasCurrentBookmark = false,
   bookmarkCount = 0,
-  // 频谱可视化相关
-  showSpectrum = true,
-  spectrumMode = 'bars',
-  spectrumSensitivity = 1.5,
   // 画集相关
   galleryImages = [],
-  // 酥麻热力与声之手账
-  heatmapData = [],
-  peakMoments = [],
-  stamps = [],
-  currentTingleIntensity = 0,
-  onOpenStampModal,
-  onJumpNextPeak,
   // 台本剧场提词相关
   scriptLines = [],
   activeScriptLineIndex = -1,
@@ -61,6 +40,10 @@ const ImmersiveView = memo(function ImmersiveView({
   onHotSwapVariant = null,
   onOpenVariantCompare = null,
 }) {
+  // 沉浸页歌词高亮/时间显示直接订阅播放时钟：更新频率与旧版一致，
+  // 但不再连带 App、侧栏、作品详情等无关树重渲染。
+  const storePlaybackTime = usePlaybackTime()
+  const currentTime = propCurrentTime !== undefined ? propCurrentTime : storePlaybackTime
   const immersiveLyricRef = useRef(null)
   const seekThrottleRef = useRef(null)
   const teleprompterScrollRef = useRef(null)
@@ -76,7 +59,6 @@ const ImmersiveView = memo(function ImmersiveView({
   const [galleryIndex, setGalleryIndex] = useState(0)
   const [isGallerySlideshow, setIsGallerySlideshow] = useState(false)
   const [showGalleryDrawer, setShowGalleryDrawer] = useState(false)
-  const [showCompassOverlay, setShowCompassOverlay] = useState(false)
   const progressRef = useRef(null)
 
   // 幻灯片定时轮播
@@ -289,12 +271,11 @@ const ImmersiveView = memo(function ImmersiveView({
       }}
     >
       <div className="immersive-bg" style={{ backgroundImage: `url(${activeCoverUrl})` }} />
-      {/* 声光同频 · 极夜梦境光晕氛围画布 */}
+      {/* 声光氛围画布 */}
       <div
         className="immersive-dreamscape-aura"
         style={{
-          opacity: isPlaying ? 0.35 + currentTingleIntensity * 0.45 : 0.15,
-          transform: `scale(${1 + currentTingleIntensity * 0.12})`,
+          opacity: isPlaying ? 0.35 : 0.15,
         }}
       >
         <div className="aura-blob aura-left" />
@@ -378,20 +359,6 @@ const ImmersiveView = memo(function ImmersiveView({
       </div>
 
       <div className={`immersive-bottom ${showControls ? 'controls-visible' : ''}`}>
-        {showSpectrum && audioElement && (
-          <div className="immersive-spectrum-bg">
-            <SpectrumVisualizer
-              audioElement={audioElement}
-              mode={spectrumMode}
-              sensitivity={spectrumSensitivity}
-              height={120}
-              showBg={false}
-              barCount={96}
-              colorStart="rgba(201, 100, 66, 0.3)"
-              colorEnd="rgba(236, 72, 153, 0.6)"
-            />
-          </div>
-        )}
         <div className="immersive-bottom-inner">
           <div className={`immersive-controls ${showControls ? 'visible' : 'hidden'}`}>
             <div
@@ -587,56 +554,18 @@ const ImmersiveView = memo(function ImmersiveView({
                 </>
               )}
 
-              <button
-                className={`immersive-ctrl-btn immersive-ctrl-small ${showCompassOverlay ? 'active' : ''}`}
-                onClick={() => setShowCompassOverlay(!showCompassOverlay)}
-                title={showCompassOverlay ? '隐藏双耳声场罗盘' : '显示双耳声场罗盘'}
-              >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <circle cx="12" cy="12" r="10" />
-                  <polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76" />
-                </svg>
-              </button>
-
-              {peakMoments && peakMoments.length > 0 && (
-                <button
-                  className="immersive-ctrl-btn immersive-ctrl-small immersive-peak-btn"
-                  onClick={onJumpNextPeak}
-                  title={`ASMR 酥麻高能段跃迁（共 ${peakMoments.length} 处峰值）`}
-                >
-                  <span className="immersive-peak-icon">🔥</span>
-                </button>
-              )}
-
-              <button
-                className="immersive-ctrl-btn immersive-ctrl-small immersive-stamp-btn"
-                onClick={onOpenStampModal}
-                title="记录心动瞬间 · 感官印记"
-              >
-                <span className="immersive-stamp-icon">💖</span>
-                {stamps && stamps.length > 0 && (
-                  <span className="immersive-badge">{stamps.length}</span>
-                )}
-              </button>
-
               {scriptLines && scriptLines.length > 0 && (
                 <button
                   className={`immersive-ctrl-btn immersive-ctrl-small ${showTeleprompterDrawer ? 'active' : ''}`}
                   onClick={() => setShowTeleprompterDrawer(!showTeleprompterDrawer)}
                   title={showTeleprompterDrawer ? '隐藏随行台本提词器' : '展开随行台本提词器'}
                 >
-                  <span className="immersive-script-icon">📜</span>
+                  <span className="immersive-script-icon"><ScriptIcon size={16} /></span>
                 </button>
               )}
             </div>
           </div>
         </div>
-
-        {showCompassOverlay && (
-          <div className="immersive-compass-floating" onClick={(e) => e.stopPropagation()}>
-            <SoundstageCompass audioElement={audioElement} />
-          </div>
-        )}
 
         {showGalleryDrawer && galleryImages && galleryImages.length > 0 && (
           <div className="immersive-gallery-drawer" onClick={(e) => e.stopPropagation()}>
@@ -659,13 +588,14 @@ const ImmersiveView = memo(function ImmersiveView({
         {showTeleprompterDrawer && scriptLines && scriptLines.length > 0 && (
           <div className="immersive-teleprompter-drawer" onClick={(e) => e.stopPropagation()}>
             <div className="teleprompter-header">
-              <span className="teleprompter-title">📜 随行台本剧场</span>
+              <span className="teleprompter-title"><ScriptIcon size={15} /> 随行台本剧场</span>
               <button
                 className="teleprompter-close-btn"
                 onClick={() => setShowTeleprompterDrawer(false)}
                 title="关闭随行台本"
+                aria-label="关闭随行台本"
               >
-                ✕
+                <CloseIcon size={15} />
               </button>
             </div>
             <div className="teleprompter-scroll" ref={teleprompterScrollRef}>

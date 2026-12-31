@@ -1,11 +1,12 @@
 import { useState, memo } from 'react'
 import { formatSecondsToTimestamp } from '../utils/chapterParser'
+import { getPlaybackTime, usePlaybackSelector } from '../hooks/usePlaybackTime'
 import './ChapterList.css'
 
 const ChapterList = memo(function ChapterList({
   chapters = [],
   activeChapter = null,
-  currentTime = 0,
+  currentTime: propCurrentTime,
   duration = 0,
   onSeekToChapter,
   onAddCustomChapter,
@@ -13,11 +14,14 @@ const ChapterList = memo(function ChapterList({
 }) {
   const [showAddForm, setShowAddForm] = useState(false)
   const [newTitle, setNewTitle] = useState('')
+  const storeSecond = usePlaybackSelector((time) => Math.floor(time))
+  const currentTime = propCurrentTime !== undefined ? propCurrentTime : storeSecond
 
   const handleAddSubmit = (e) => {
     e.preventDefault()
     if (!newTitle.trim()) return
-    onAddCustomChapter?.(currentTime, newTitle.trim())
+    const exactTime = propCurrentTime !== undefined ? propCurrentTime : getPlaybackTime()
+    onAddCustomChapter?.(exactTime, newTitle.trim())
     setNewTitle('')
     setShowAddForm(false)
   }

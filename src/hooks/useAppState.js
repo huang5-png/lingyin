@@ -27,17 +27,14 @@ import { useBulkSelection } from './useBulkSelection'
 import { useSystemIntegration } from './useSystemIntegration'
 import { useWorkGallery } from './useWorkGallery'
 import { useChapters } from './useChapters'
-import { useTingleHeatmap } from './useTingleHeatmap'
-import { useVoiceChronicle } from './useVoiceChronicle'
 import { useVoiceScript } from './useVoiceScript'
 import { useSeiyuuProfile } from './useSeiyuuProfile'
 import { useTrackVariants } from './useTrackVariants'
-import { useSoundscape } from './useSoundscape'
-import { detectWorkScenery } from '../utils/soundscapeAnalyzer'
 
 export function useAppState() {
   const playerRef = useRef(null)
   const handleSelectAudioRef = useRef(null)
+  const handleRestoreOnlineWorkRef = useRef(null)
   const discoverViewRef = useRef(null)
   const contentAreaRef = useRef(null)
 
@@ -80,7 +77,7 @@ export function useAppState() {
     handleOpenSubtitleSettings,
     pendingAutoPlayRef,
     pendingContinueRef,
-    handleSelectWork,
+    handleSelectWork: rawHandleSelectWork,
     handleRecentPlayAutoPlay,
     handleContinueListen: _handleContinueListen,
     handlePlayerCoverClick,
@@ -132,6 +129,7 @@ export function useAppState() {
 
   // ===== 收藏功能 Hook =====
   const {
+    favorites,
     favoriteIds,
     showOnlyFavorites,
     setShowOnlyFavorites,
@@ -185,12 +183,40 @@ export function useAppState() {
     handleToggleTagFilter,
   } = useFilters(groupFilteredWorks)
 
+  // 在线收藏作品转换为标准作品结构，供「我的收藏」视图与收藏筛选展示及点击直达
+  const onlineFavoriteWorks = useMemo(() => {
+    if (!Array.isArray(favorites) || favorites.length === 0) return []
+    const localIds = new Set(works.map((w) => w.id))
+    return favorites
+      .filter((f) => f && f.isOnline && f.workId && !localIds.has(f.workId))
+      .map((f) => {
+        const onlineId = f.onlineId ?? (typeof f.workId === 'string' && f.workId.startsWith('online_') ? f.workId.slice(7) : f.workId)
+        return {
+          id: f.workId,
+          onlineId,
+          rjCode: f.rjCode || '',
+          title: f.title || `RJ${onlineId}`,
+          folderName: f.title || `RJ${onlineId}`,
+          cover: f.cover || '',
+          circle: f.circle || '',
+          cvs: Array.isArray(f.cvs) ? f.cvs : [],
+          tags: Array.isArray(f.tags) ? f.tags : [],
+          rating: f.rating || 0,
+          releaseDate: f.releaseDate || '',
+          createdAt: f.addedAt || 0,
+          updatedAt: f.addedAt || 0,
+          isOnline: true,
+        }
+      })
+  }, [favorites, works])
+
   const filteredWorks = useMemo(() => {
-    const works = filterFavorites(filterByTagWorks)
+    const localList = filterFavorites(filterByTagWorks)
+    const combined = showOnlyFavorites ? [...localList, ...onlineFavoriteWorks] : localList
     const sortBy = settings?.librarySortBy || 'createdAt'
     const sortOrder = settings?.librarySortOrder || 'desc'
 
-    const sorted = [...works]
+    const sorted = [...combined]
     sorted.sort((a, b) => {
       let valA, valB
       switch (sortBy) {
@@ -233,18 +259,7 @@ export function useAppState() {
     })
 
     return sorted
-  }, [filterByTagWorks, filterFavorites, settings?.librarySortBy, settings?.librarySortOrder])
-
-  // ===== 声景心境全景漫游透镜 Hook =====
-  const {
-    presets: soundscapePresets,
-    activeSceneryId,
-    activePreset: activeSceneryPreset,
-    handleSelectScenery,
-    handleClearScenery,
-    sceneryCounts,
-    sceneryFilteredWorks,
-  } = useSoundscape(filteredWorks)
+  }, [filterByTagWorks, filterFavorites, showOnlyFavorites, onlineFavoriteWorks, settings?.librarySortBy, settings?.librarySortOrder])
 
   // ===== 批量选择 Hook =====
   const {
@@ -264,7 +279,7 @@ export function useAppState() {
     handleBulkDelete,
     handleBulkMoveToGroup,
   } = useBulkSelection({
-    works: sceneryFilteredWorks,
+    works: filteredWorks,
     onToggleFavorite: toggleFavorite,
     onDeleteWork: mediaLibraryDeleteWork,
     onSetWorkGroup: setWorkGroup,
@@ -317,6 +332,7 @@ export function useAppState() {
     showToast,
     playerRef,
     handleSelectAudioRef,
+    handleRestoreOnlineWorkRef,
     setCurrentView,
     setSelectedWork,
     updateSettings,
@@ -350,8 +366,9 @@ export function useAppState() {
     playingWork,
     currentAudio,
     currentCues,
-    currentTime,
     duration,
+    pendingSeek,
+    selectionAutoPlay,
     handleSelectAudio,
     handleTimeUpdate,
     handleReady,
@@ -387,12 +404,6 @@ export function useAppState() {
 
   const hasTranslation = useMemo(() => currentCues.some(cue => cue.translated && cue.translated.trim()), [currentCues])
 
-  const currentWorkScenery = useMemo(() => {
-    const target = playingWork || selectedWork
-    if (!target) return null
-    return detectWorkScenery(target)
-  }, [playingWork, selectedWork])
-
   // ===== 作品画集管理 Hook =====
   const {
     galleryImages,
@@ -421,59 +432,10 @@ export function useAppState() {
   } = useChapters({
     work: playingWork || selectedWork,
     currentAudio,
-    currentTime,
     duration,
     playerRef,
     onToast: showToast,
   })
-
-  // ===== ASMR 酥麻声能热力流与高能峰值 Hook =====
-  const {
-    heatmapData,
-    peakMoments,
-    currentIntensity: currentTingleIntensity,
-    isAnalyzing: isAnalyzingHeatmap,
-    syncCurrentIntensity,
-    jumpNextPeak,
-    jumpPrevPeak,
-  } = useTingleHeatmap({
-    audioPath: currentAudio?.path,
-    duration,
-    playerRef,
-    onToast: showToast,
-  })
-
-  // 同步瞬时酥麻强度
-  useEffect(() => {
-    syncCurrentIntensity(currentTime)
-  }, [currentTime, syncCurrentIntensity])
-
-  // ===== 声之手账档案与感官心动印记 Hook =====
-  const {
-    chronicleData,
-    stamps,
-    currentAudioStamps,
-    updateChronicle,
-    addStamp,
-    deleteStamp,
-    seekToStamp,
-    isStampModalOpen,
-    openStampModal,
-    closeStampModal,
-    isPosterModalOpen,
-    openPosterModal,
-    closePosterModal,
-  } = useVoiceChronicle({
-    work: playingWork || selectedWork,
-    currentAudio,
-    currentTime,
-    playerRef,
-    onToast: showToast,
-  })
-
-  const handleToggleChronicleTab = useCallback(() => {
-    setRightTab((prev) => (prev === 'chronicle' ? 'details' : 'chronicle'))
-  }, [setRightTab])
 
   // ===== 音声台本与剧本随行 Hook =====
   const {
@@ -494,16 +456,13 @@ export function useAppState() {
     handleUserScroll: handleUserScrollScript,
     handleResumeSync: handleResumeScriptSync,
     handleImportScriptFile,
-    handleQuoteToStamp,
     handleCopyLine: handleCopyScriptLine,
   } = useVoiceScript({
     work: playingWork || selectedWork,
     currentAudio,
-    currentTime,
     duration,
     cues: currentCues,
     onToast: showToast,
-    onOpenStampModal: openStampModal,
   })
 
   const handleToggleScriptTab = useCallback(() => {
@@ -515,20 +474,23 @@ export function useAppState() {
 
   const saveLastPlayState = useCallback(() => {
     if (!playingWork || !currentAudio) return
+    // 通过 ref 读取播放器里的实时进度，避免把 currentTime 放进依赖导致 10 秒定时器被高频重建
+    const liveTime = playerRef.current?.getCurrentTime?.()
+    const liveDuration = playerRef.current?.getDuration?.()
     const state = {
       workId: playingWork.id,
       workTitle: playingWork.title || playingWork.folderName || '',
       workCover: playingWork.cover || '',
       audioPath: currentAudio.path || '',
       audioName: currentAudio.name || '',
-      currentTime: playerRef.current?.getCurrentTime?.() || currentTime || 0,
-      duration: durationRef.current || duration || 0,
+      currentTime: Number.isFinite(liveTime) ? liveTime : 0,
+      duration: liveDuration || durationRef.current || 0,
       isOnline: !!playingWork.isOnline,
     }
     try {
       window.electronAPI?.lastPlayStateSave?.(state)
     } catch (e) {}
-  }, [playingWork, currentAudio, currentTime, duration, playerRef, durationRef])
+  }, [playingWork, currentAudio, playerRef, durationRef])
 
   useEffect(() => {
     if (!playingWork || !currentAudio) return
@@ -543,27 +505,6 @@ export function useAppState() {
       }
     }
   }, [playingWork, currentAudio, saveLastPlayState])
-
-  // ===== 双耳声场状态 =====
-  const [currentAudioElement, setCurrentAudioElement] = useState(null)
-
-  useEffect(() => {
-    const el = playerRef.current?.getAudioElement?.()
-    if (el && el !== currentAudioElement) {
-      setCurrentAudioElement(el)
-    }
-  }, [currentAudio, currentTime, playerRef, currentAudioElement])
-
-  const handleToggleCompassTab = useCallback(() => {
-    if (selectedWork || playingWork) {
-      if (!selectedWork && playingWork) {
-        setSelectedWork(playingWork)
-      }
-      setRightTab('compass')
-    } else {
-      showToast?.('请先选择或播放一部作品', 'info')
-    }
-  }, [selectedWork, playingWork, setSelectedWork, setRightTab, showToast])
 
   // ===== 作品间连续播放 =====
   const handleFinishWithContinuousPlay = useCallback(() => {
@@ -608,9 +549,14 @@ export function useAppState() {
     }
   }, [rawHandleSelectSubtitle, handleAutoTranslate, setCurrentCues])
 
-  // 包装 handleDeleteWork，注入 selectedWork 和清理回调
+  // 包装 handleDeleteWork，注入 selectedWork 和清理回调；在线收藏项点击删除改为取消收藏
   const handleDeleteWork = useCallback(
     async (work) => {
+      if (work?.isOnline) {
+        await toggleFavorite(work.id)
+        if (selectedWork?.id === work.id) setSelectedWork(null)
+        return
+      }
       const onDelete = () => {
         setSelectedWork(null)
         setCurrentAudio(null)
@@ -618,7 +564,7 @@ export function useAppState() {
       }
       await mediaLibraryDeleteWork(work, selectedWork, onDelete)
     },
-    [mediaLibraryDeleteWork, selectedWork, setCurrentAudio, setCurrentCues],
+    [mediaLibraryDeleteWork, selectedWork, setSelectedWork, setCurrentAudio, setCurrentCues, toggleFavorite],
   )
 
   // 收藏相关处理
@@ -630,6 +576,12 @@ export function useAppState() {
         cover: work.cover || '',
         circle: work.circle || '',
         isOnline: !!work.isOnline,
+        onlineId: work.onlineId,
+        rjCode: work.rjCode || '',
+        cvs: Array.isArray(work.cvs) ? work.cvs : [],
+        tags: Array.isArray(work.tags) ? work.tags : [],
+        rating: work.rating || work.rate || 0,
+        releaseDate: work.releaseDate || '',
       }
       await toggleFavorite(work.id, workInfo)
     },
@@ -675,10 +627,14 @@ export function useAppState() {
   // ===== 在线作品 Hook =====
   const {
     handleSelectOnlineWork,
+    handleRestoreOnlineWork,
     handleReloadOnlineTracks,
     extractAudiosFromTracks,
   } = useOnlineWork({
     showToast,
+    selectedWork,
+    playingWork,
+    audioFiles,
     setSelectedWork,
     setAudioFiles,
     setCurrentAudio,
@@ -689,6 +645,20 @@ export function useAppState() {
     setSubtitleOptions,
     setSelectedSubtitleIndex,
   })
+  handleRestoreOnlineWorkRef.current = handleRestoreOnlineWork
+
+  // 统一作品选择：在线收藏作品走在线加载/缓存恢复，本地作品走原导航
+  const handleSelectWork = useCallback(
+    (work) => {
+      if (!work) return
+      if (work.isOnline) {
+        handleSelectOnlineWork(work)
+        return
+      }
+      rawHandleSelectWork(work)
+    },
+    [handleSelectOnlineWork, rawHandleSelectWork],
+  )
 
   // ===== 元数据编辑与刷新 Hook =====
   const {
@@ -754,6 +724,7 @@ export function useAppState() {
   }, [works, selectedWork, setSelectedWork])
 
   // ===== 启动恢复播放 =====
+  const restoreDoneRef = useRef(false)
   const restorePlayOnStart = useCallback(async () => {
     if (!settings?.restorePlayOnStart) return
     try {
@@ -769,9 +740,10 @@ export function useAppState() {
   }, [settings?.restorePlayOnStart, works, setSelectedWork, pendingAutoPlayRef])
 
   useEffect(() => {
-    if (!settings?.restorePlayOnStart) return
+    if (!settings?.restorePlayOnStart || restoreDoneRef.current) return
     if (!works || works.length === 0) return
     const timer = setTimeout(() => {
+      restoreDoneRef.current = true
       restorePlayOnStart()
     }, 800)
     return () => clearTimeout(timer)
@@ -863,8 +835,10 @@ export function useAppState() {
     handlePlayerCoverClick({
       playingWork,
       onToggleImmersive: handleToggleImmersive,
+      onRestoreOnlineWork: handleRestoreOnlineWork,
+      hasAudioFiles: Array.isArray(audioFiles) && audioFiles.length > 0,
     })
-  }, [playingWork, handleToggleImmersive, handlePlayerCoverClick])
+  }, [playingWork, audioFiles, handleToggleImmersive, handlePlayerCoverClick, handleRestoreOnlineWork])
 
   // ===== 字幕刷新 Hook =====
   const {
@@ -926,7 +900,6 @@ export function useAppState() {
     handleFilterThisCV,
   } = useSeiyuuProfile({
     allWorks: works,
-    stamps,
     onPlayPlaylist: handlePlayPlaylist,
     onFilterCV: handleFilterCV,
     onToast: showToast,
@@ -949,7 +922,6 @@ export function useAppState() {
   } = useTrackVariants({
     audioFiles,
     currentAudio,
-    currentTime,
     playerRef,
     onSelectAudio: handleSelectAudio,
     onToast: showToast,
@@ -959,10 +931,7 @@ export function useAppState() {
     if (siblingTrackVariants.length > 0) {
       handleHotSwapVariant(siblingTrackVariants[0])
     } else {
-      showToast?.({
-        type: 'info',
-        message: '当前音频暂无其他同态变体（如BGM/麦克风版本）',
-      })
+      showToast?.('当前音频暂无其他同态变体（如BGM/麦克风版本）', 'info')
     }
   }, [siblingTrackVariants, handleHotSwapVariant, showToast])
 
@@ -985,10 +954,6 @@ export function useAppState() {
     handlePrevAudio,
     handleNextAudio,
     onPlaybackRateChange: handlePlaybackRateChange,
-    onToggleCompass: handleToggleCompassTab,
-    onToggleChronicle: handleToggleChronicleTab,
-    onJumpNextPeak: jumpNextPeak,
-    onOpenStampModal: openStampModal,
     onToggleScript: handleToggleScriptTab,
     onHotSwapVariant: handleCycleNextVariant,
   })
@@ -1130,6 +1095,7 @@ export function useAppState() {
 
     // 收藏
     favoriteIds,
+    onlineFavoriteWorks,
     showOnlyFavorites,
     setShowOnlyFavorites,
     handleToggleFavorite,
@@ -1180,8 +1146,7 @@ export function useAppState() {
     allCVs,
     allCircles,
     allTags,
-    filteredWorks: sceneryFilteredWorks,
-    rawFilteredWorks: filteredWorks,
+    filteredWorks,
     handleFilterChange,
     handleClearFilter,
     handleToggleTagFilter,
@@ -1231,8 +1196,9 @@ export function useAppState() {
     playingWork,
     currentAudio,
     currentCues,
-    currentTime,
     duration,
+    pendingSeek,
+    selectionAutoPlay,
     handleSelectAudio,
     handleTimeUpdate,
     handleReady,
@@ -1302,34 +1268,6 @@ export function useAppState() {
     addCustomChapter,
     deleteCustomChapter,
 
-    // 双耳声场
-    handleToggleCompassTab,
-    currentAudioElement,
-
-    // 酥麻声能热力流与高能峰值
-    heatmapData,
-    peakMoments,
-    currentTingleIntensity,
-    isAnalyzingHeatmap,
-    jumpNextPeak,
-    jumpPrevPeak,
-
-    // 声之手账与感官心动印记
-    chronicleData,
-    stamps,
-    currentAudioStamps,
-    updateChronicle,
-    addStamp,
-    deleteStamp,
-    seekToStamp,
-    isStampModalOpen,
-    openStampModal,
-    closeStampModal,
-    isPosterModalOpen,
-    openPosterModal,
-    closePosterModal,
-    handleToggleChronicleTab,
-
     // 音声台本与随行剧场
     scriptFiles,
     selectedScriptPath,
@@ -1348,7 +1286,6 @@ export function useAppState() {
     handleUserScrollScript,
     handleResumeScriptSync,
     handleImportScriptFile,
-    handleQuoteToStamp,
     handleCopyScriptLine,
     handleToggleScriptTab,
 
@@ -1380,17 +1317,5 @@ export function useAppState() {
     openVariantModal: openVariantCompareModal,
     closeVariantCompareModal,
     closeVariantModal: closeVariantCompareModal,
-
-    // 声景心境全景漫游透镜
-    soundscapePresets,
-    activeSceneryId,
-    activeScenery: activeSceneryId,
-    activeSceneryPreset,
-    sceneryCounts,
-    currentWorkScenery,
-    handleSelectScenery,
-    setActiveScenery: handleSelectScenery,
-    handleClearScenery,
-    sceneryFilteredWorks,
   }
 }

@@ -1,5 +1,6 @@
 import { memo, useRef, useEffect, useCallback } from 'react'
 import StateView from './StateView'
+import { ScriptIcon, FolderIcon, SparklesIcon, CompassIcon, PauseIcon, BookIcon, BellIcon, MessageIcon, CopyIcon, TargetIcon } from './Icons'
 import './VoiceScriptPanel.css'
 
 const VoiceScriptPanel = memo(function VoiceScriptPanel({
@@ -21,7 +22,6 @@ const VoiceScriptPanel = memo(function VoiceScriptPanel({
   onUserScroll,
   onResumeSync,
   onImportScript,
-  onQuoteToStamp,
   onCopyLine,
 }) {
   const listRef = useRef(null)
@@ -62,7 +62,7 @@ const VoiceScriptPanel = memo(function VoiceScriptPanel({
       {/* 顶部工具控制栏 */}
       <div className="script-toolbar">
         <div className="script-selector-group">
-          <span className="script-tool-icon">📜</span>
+          <span className="script-tool-icon"><ScriptIcon size={15} /></span>
           {scriptFiles.length > 0 ? (
             <select
               className="script-select"
@@ -87,7 +87,7 @@ const VoiceScriptPanel = memo(function VoiceScriptPanel({
             onClick={onImportScript}
             title="导入外部台本文本文档 (.txt / .md)"
           >
-            📂 导入
+            <FolderIcon size={13} /> 导入
           </button>
 
           <button
@@ -95,7 +95,7 @@ const VoiceScriptPanel = memo(function VoiceScriptPanel({
             onClick={onToggleTheaterMode}
             title={theaterMode ? '当前：剧场戏剧排版模式' : '当前：纯文本排版模式'}
           >
-            {theaterMode ? '🎭 剧场' : '📝 纯文'}
+            {theaterMode ? <><SparklesIcon size={13} /> 剧场</> : <><ScriptIcon size={13} /> 纯文</>}
           </button>
 
           <button
@@ -103,7 +103,7 @@ const VoiceScriptPanel = memo(function VoiceScriptPanel({
             onClick={onToggleAutoCruise}
             title={autoCruise ? '声速自动随行巡航开启' : '声速自动随行巡航已暂停'}
           >
-            {autoCruise ? '🌊 巡航中' : '⏸️ 巡航停'}
+            {autoCruise ? <><CompassIcon size={13} /> 巡航中</> : <><PauseIcon size={12} /> 巡航停</>}
           </button>
 
           <div className="script-font-stepper">
@@ -142,10 +142,10 @@ const VoiceScriptPanel = memo(function VoiceScriptPanel({
         ) : scriptFiles.length === 0 && !rawText ? (
           <div className="script-empty-prompt">
             <div className="empty-script-card">
-              <span className="empty-script-icon">📖</span>
+              <span className="empty-script-icon"><BookIcon size={28} /></span>
               <h4>未发现剧本文档</h4>
               <p>作品目录下暂无 .txt / .md 台本文稿。</p>
-              <p className="empty-subtext">你可以点击上方「📂 导入」按钮，随时载入本地台本或剧情翻译！</p>
+              <p className="empty-subtext">你可以点击上方「导入」按钮，随时载入本地台本或剧情翻译。</p>
               <button className="btn-primary btn-sm import-prompt-btn" onClick={onImportScript}>
                 导入台本文档
               </button>
@@ -173,7 +173,7 @@ const VoiceScriptPanel = memo(function VoiceScriptPanel({
                   {/* 音效行 */}
                   {isSE && (
                     <div className="line-se-badge">
-                      <span className="se-icon">🔔</span>
+                      <span className="se-icon"><BellIcon size={13} /></span>
                       <span className="se-label">SE: {line.content}</span>
                     </div>
                   )}
@@ -181,7 +181,7 @@ const VoiceScriptPanel = memo(function VoiceScriptPanel({
                   {/* 动作与情境微表情独占行 */}
                   {isAction && (
                     <div className="line-action-box">
-                      <span className="action-bracket-icon">💭</span>
+                      <span className="action-bracket-icon"><MessageIcon size={13} /></span>
                       <span className="action-text">（{line.content}）</span>
                     </div>
                   )}
@@ -204,7 +204,7 @@ const VoiceScriptPanel = memo(function VoiceScriptPanel({
                           <div className="dialogue-sub-actions">
                             {line.actions.map((act, aIdx) => (
                               <span key={aIdx} className="sub-action-chip">
-                                🌸 {act}
+                                {act}
                               </span>
                             ))}
                           </div>
@@ -224,17 +224,10 @@ const VoiceScriptPanel = memo(function VoiceScriptPanel({
                   <div className="script-line-actions">
                     <button
                       className="line-action-pill"
-                      onClick={() => onQuoteToStamp?.(line.text || line.content || line.rawText)}
-                      title="将此句存入心动印记"
-                    >
-                      💖 印记
-                    </button>
-                    <button
-                      className="line-action-pill"
                       onClick={() => onCopyLine?.(line.text || line.content || line.rawText)}
                       title="复制本行文本"
                     >
-                      📋 复制
+                      <CopyIcon size={12} /> 复制
                     </button>
                   </div>
                 </div>
@@ -251,7 +244,7 @@ const VoiceScriptPanel = memo(function VoiceScriptPanel({
       {/* 用户手动滚动时，浮现「回到当前播放进度」便捷按钮 */}
       {isUserScrolling && activeLineIndex >= 0 && (
         <button className="script-resume-float-btn" onClick={onResumeSync}>
-          <span className="resume-icon">🎯</span>
+          <span className="resume-icon"><TargetIcon size={14} /></span>
           <span>回到音频进度</span>
         </button>
       )}

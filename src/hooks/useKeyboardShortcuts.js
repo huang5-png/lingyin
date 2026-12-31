@@ -19,10 +19,6 @@ export function useKeyboardShortcuts({
   handlePrevAudio,
   handleNextAudio,
   onPlaybackRateChange,
-  onToggleCompass,
-  onToggleChronicle,
-  onJumpNextPeak,
-  onOpenStampModal,
   onToggleScript,
   onHotSwapVariant,
 }) {
@@ -178,30 +174,6 @@ export function useKeyboardShortcuts({
       return
     }
 
-    if (matchShortcut(e, shortcuts.toggleCompass)) {
-      e.preventDefault()
-      onToggleCompass?.()
-      return
-    }
-
-    if (matchShortcut(e, shortcuts.toggleChronicle)) {
-      e.preventDefault()
-      onToggleChronicle?.()
-      return
-    }
-
-    if (matchShortcut(e, shortcuts.jumpNextPeak)) {
-      e.preventDefault()
-      onJumpNextPeak?.()
-      return
-    }
-
-    if (matchShortcut(e, shortcuts.toggleStampModal)) {
-      e.preventDefault()
-      onOpenStampModal?.()
-      return
-    }
-
     if (matchShortcut(e, shortcuts.toggleScript)) {
       e.preventDefault()
       onToggleScript?.()
@@ -236,10 +208,6 @@ export function useKeyboardShortcuts({
     handlePrevAudio,
     handleNextAudio,
     onPlaybackRateChange,
-    onToggleCompass,
-    onToggleChronicle,
-    onJumpNextPeak,
-    onOpenStampModal,
     onToggleScript,
     onHotSwapVariant,
   ])

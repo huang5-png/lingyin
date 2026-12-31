@@ -1,0 +1,376 @@
+/* ==========================================================================
+   Lingyin · focused interface refinement
+   Only the left navigation, work cards, card progress and detail width.
+   Colour tokens, typography scale and the warm-orange theme stay untouched.
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   Left navigation: keep the original light rail, add readable captions
+   -------------------------------------------------------------------------- */
+
+.left-nav-bar {
+  width: 78px;
+  padding: 14px 6px 12px;
+  gap: 8px;
+}
+
+.nav-continue-listen {
+  margin: 0 auto 12px;
+}
+
+.left-nav-bar .nav-items,
+.left-nav-bar .nav-bottom {
+  width: 100%;
+  gap: 4px;
+}
+
+.left-nav-bar .nav-item {
+  width: 64px;
+  height: 50px;
+  margin: 0 auto;
+  padding: 4px 2px 3px;
+  flex-direction: column;
+  gap: 4px;
+  border-radius: var(--radius-md);
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.left-nav-bar .nav-item svg {
+  width: 19px;
+  height: 19px;
+  flex-shrink: 0;
+}
+
+.left-nav-bar .nav-item.active {
+  background: var(--accent-gradient-soft);
+  color: var(--accent-primary);
+}
+
+.nav-label {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-secondary);
+  font-family: var(--font-heading);
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1.1;
+  letter-spacing: 0;
+}
+
+.left-nav-bar .nav-item.active .nav-label {
+  color: var(--accent-primary);
+  font-weight: 600;
+}
+
+@media (max-height: 720px) {
+  .left-nav-bar {
+    width: 64px;
+    padding: 16px 0;
+  }
+
+  .nav-continue-listen {
+    margin: 0 12px 16px;
+  }
+
+  .left-nav-bar .nav-items,
+  .left-nav-bar .nav-bottom {
+    gap: 8px;
+  }
+
+  .left-nav-bar .nav-item {
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    gap: 0;
+  }
+
+  .nav-label {
+    display: none;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Library header: compact title + search, with filters folded away by default
+   -------------------------------------------------------------------------- */
+
+.sidebar-header {
+  padding: 12px 16px 10px;
+}
+
+.sidebar-header .header-top {
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.library-search-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.library-search-row .search-group {
+  flex: 1;
+  min-width: 0;
+  margin-bottom: 0;
+}
+
+.library-search-row .search-input {
+  min-width: 0;
+  box-shadow: var(--shadow-sm);
+}
+
+.filter-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex-shrink: 0;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  font-family: var(--font-heading);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  box-shadow: var(--shadow-sm);
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast);
+}
+
+.filter-toggle-btn:hover {
+  border-color: var(--accent-primary);
+  background: var(--bg-hover);
+  color: var(--accent-primary);
+}
+
+.filter-toggle-btn.active {
+  border-color: var(--accent-primary);
+  background: var(--accent-gradient-soft);
+  color: var(--accent-primary);
+}
+
+.filter-toggle-btn > svg {
+  flex-shrink: 0;
+}
+
+.filter-toggle-chevron {
+  opacity: 0.65;
+  transition: transform var(--transition-fast), opacity var(--transition-fast);
+}
+
+.filter-toggle-btn.active .filter-toggle-chevron {
+  transform: rotate(180deg);
+  opacity: 1;
+}
+
+.filter-count-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: var(--radius-full);
+  background: var(--accent-gradient);
+  color: var(--text-on-accent);
+  font-family: var(--font-heading);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.library-filter-panel {
+  margin-top: 10px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border-color);
+}
+
+.library-filter-panel .folder-groups-section {
+  border-bottom: 1px solid var(--border-color);
+}
+
+.library-filter-panel .folder-groups-header {
+  padding: 6px 2px 7px;
+}
+
+.library-filter-panel .folder-groups-list {
+  padding-bottom: 9px;
+  max-height: 180px;
+}
+
+.library-filter-panel .sidebar-filters {
+  padding: 9px 0 2px;
+  gap: 8px;
+  border-bottom: 0;
+}
+
+.library-filter-panel .filter-group {
+  gap: 4px;
+}
+
+.library-filter-panel .search-group {
+  display: none;
+}
+
+/* --------------------------------------------------------------------------
+   Work cards: larger, calmer sleeves using the existing palette
+   -------------------------------------------------------------------------- */
+
+.work-list.grid-view {
+  padding: 16px 18px 24px;
+}
+
+.work-list .discover-grid,
+.discover-view .discover-grid {
+  grid-template-columns: repeat(auto-fill, minmax(184px, 1fr));
+  gap: 18px;
+}
+
+.discover-work-card {
+  border: 1px solid var(--border-color);
+  border-radius: 16px;
+  background: var(--bg-elevated);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 6px 18px -12px rgba(117, 58, 34, 0.18);
+}
+
+.discover-work-card .discover-card-cover {
+  padding-top: 100%;
+  background: var(--bg-tertiary);
+}
+
+.discover-work-card .discover-card-cover img {
+  object-fit: contain;
+  background: var(--bg-tertiary);
+}
+
+.discover-work-card .discover-card-info {
+  gap: 6px;
+  padding: 14px 14px 15px;
+}
+
+.discover-work-card .discover-card-title {
+  min-height: 2.8em;
+  margin: 0;
+  color: var(--text-primary);
+  font-family: var(--font-heading);
+  font-size: var(--font-size-md);
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: -0.005em;
+}
+
+.discover-work-card .discover-card-circle {
+  color: var(--text-secondary);
+  font-family: var(--font-family);
+  font-size: var(--font-size-xs);
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.discover-work-card .discover-card-date {
+  color: var(--text-tertiary);
+  font-family: var(--font-heading);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+
+.discover-work-card .work-tag {
+  min-height: 0;
+  padding: 2px 7px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: var(--tag-bg);
+  color: var(--tag-text);
+  font-family: var(--font-family);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.5;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.discover-work-card .work-tag:hover {
+  transform: none;
+  border-color: transparent;
+  background: var(--bg-tertiary);
+  color: var(--accent-primary);
+}
+
+.discover-work-card .work-tag.active {
+  border-color: transparent;
+  background: var(--accent-gradient);
+  color: var(--text-on-accent);
+}
+
+.discover-work-card .work-tag.active:hover {
+  background: var(--accent-gradient);
+  color: var(--text-on-accent);
+}
+
+/* --------------------------------------------------------------------------
+   Card progress: one slim line instead of a box nested inside a card
+   -------------------------------------------------------------------------- */
+
+.discover-work-card .card-progress-wrapper {
+  margin-top: 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.discover-work-card .card-progress-wrapper:hover,
+.discover-work-card .card-progress-wrapper.completed {
+  border-color: transparent;
+  background: transparent;
+}
+
+.discover-work-card .card-progress-header {
+  margin-bottom: 6px;
+}
+
+.discover-work-card .card-progress-label {
+  font-size: 11px;
+  color: var(--text-tertiary);
+}
+
+.discover-work-card .card-progress-percent {
+  font-family: var(--font-heading);
+  font-weight: 600;
+}
+
+.discover-work-card .card-progress {
+  height: 3px;
+  border-radius: var(--radius-full);
+  background: var(--border-color);
+}
+
+.discover-work-card .card-progress-bar {
+  border-radius: inherit;
+  background: var(--accent-gradient);
+}
+
+.discover-work-card .card-progress-bar.completed {
+  background: linear-gradient(90deg, #4caf50, #66bb6a);
+}
+
+/* With the right panel gone, a selected work uses the full detail width. */
+.library-layout.has-detail > .main-content,
+.discover-layout.has-detail > .discover-detail-content {
+  min-width: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .discover-work-card,
+  .discover-work-card .discover-card-cover img,
+  .left-nav-bar .nav-item {
+    transition: none;
+  }
+}

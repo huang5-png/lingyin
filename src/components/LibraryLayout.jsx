@@ -1,7 +1,6 @@
 import { memo } from 'react'
 import Sidebar from './Sidebar'
 import WorkDetail from './WorkDetail'
-import RightTabBar from './RightTabBar'
 
 const LibraryLayout = memo(function LibraryLayout({
   selectedWork,
@@ -54,6 +53,8 @@ const LibraryLayout = memo(function LibraryLayout({
   onAddToPlaylist,
   onAddToQueue,
   onPlayNext,
+  onDownload,
+  onReloadTracks,
   isFavorite,
   onCloseDetail,
   contentAreaRef,
@@ -62,7 +63,6 @@ const LibraryLayout = memo(function LibraryLayout({
   rightTab,
   onTabChange,
   cues,
-  currentTime,
   onSeek,
   subtitleOptions,
   selectedSubtitleIndex,
@@ -101,12 +101,6 @@ const LibraryLayout = memo(function LibraryLayout({
   onSeekToChapter,
   onAddCustomChapter,
   onDeleteCustomChapter,
-  // 双耳声场相关
-  audioElement = null,
-  // 声景透镜
-  activeScenery = null,
-  onSelectScenery = null,
-  sceneryCounts = null,
   // 声态异构变体相关
   variantAnalysis = null,
   collapseVariants = true,
@@ -174,9 +168,6 @@ const LibraryLayout = memo(function LibraryLayout({
           sortBy={sortBy}
           sortOrder={sortOrder}
           onSortChange={onSortChange}
-          activeScenery={activeScenery}
-          onSelectScenery={onSelectScenery}
-          sceneryCounts={sceneryCounts}
         />
       </div>
       {selectedWork && (
@@ -214,6 +205,8 @@ const LibraryLayout = memo(function LibraryLayout({
                 onAddToPlaylist={onAddToPlaylist}
                 onAddToQueue={onAddToQueue}
                 onPlayNext={onPlayNext}
+                onDownload={selectedWork?.isOnline ? onDownload : undefined}
+                onReloadTracks={selectedWork?.isOnline ? onReloadTracks : undefined}
                 isFavorite={isFavorite}
                 onToggleFavorite={onToggleFavorite}
                 folderGroups={folderGroups}
@@ -228,46 +221,6 @@ const LibraryLayout = memo(function LibraryLayout({
                 collapseVariants={collapseVariants}
                 onToggleCollapseVariants={onToggleCollapseVariants}
                 onHotSwapVariant={onHotSwapVariant}
-                onSelectScenery={onSelectScenery}
-              />
-            </div>
-            <div className="content-splitter" onMouseDown={onSplitterMouseDown} />
-            <div className="right-tab-wrapper" style={{ width: rightPanelWidth }}>
-              <RightTabBar
-                activeTab={rightTab}
-                onTabChange={onTabChange}
-                work={selectedWork}
-                cues={cues}
-                currentTime={currentTime}
-                onSeek={onSeek}
-                subtitleOptions={subtitleOptions}
-                selectedSubtitleIndex={selectedSubtitleIndex}
-                onSelectSubtitle={onSelectSubtitle}
-                onAddSubtitleFile={onAddSubtitleFile}
-                onToggleTranslate={onToggleTranslate}
-                isTranslating={isAnyTranslating}
-                hasTranslation={hasTranslation}
-                subtitleFontSize={subtitleFontSize}
-                subtitleStyleSettings={subtitleStyleSettings}
-                bookmarks={bookmarks}
-                onAddBookmark={onAddBookmark}
-                onUpdateBookmark={onUpdateBookmark}
-                onDeleteBookmark={onDeleteBookmark}
-                currentAudio={currentAudio}
-                allWorks={allWorks}
-                onSelectWork={onSelectWork}
-                onAddToPlaylist={onAddToPlaylist}
-                onToast={onToast}
-                galleryImages={galleryImages}
-                loadingGallery={loadingGallery}
-                onOpenLightbox={onOpenLightbox}
-                chapters={chapters}
-                activeChapter={activeChapter}
-                duration={duration}
-                onSeekToChapter={onSeekToChapter}
-                onAddCustomChapter={onAddCustomChapter}
-                onDeleteCustomChapter={onDeleteCustomChapter}
-                audioElement={audioElement}
               />
             </div>
           </div>
